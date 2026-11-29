@@ -231,3 +231,5 @@ New-Item -ItemType Directory -Path .run -Force | Out-Null
 当前仓库尚未提供覆盖项目自身代码的 `LICENSE`，不能据第三方库的 MIT 许可推断整个项目采用 MIT。项目自身的使用、修改和分发授权需由维护者明确。
 
 第三方依赖、浏览器与 VC 运行库来源及条款见 [NOTICE.md](NOTICE.md) 和[依赖锁](third_party/dependencies.lock.json)。便携包当前用于开发测试，正式商业分发许可和发行审查尚未完成。
+
+[![M8ven Score](https://m8ven.ai/badge/mcp/29583855-ai-browser-workbench-x4h2tg?v=633cce181f3f12226b8049c6b0436878)](https://m8ven.ai/mcp/29583855-ai-browser-workbench-x4h2tg?s=readme)
