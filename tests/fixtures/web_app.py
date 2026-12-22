@@ -62,7 +62,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
             return None
         return self.server.sessions.get(token)
 
-    # 用途：提供登录、注册、存储、诊断、报表及SW真实夹具；日期：2026-11-04。
+    # 用途：提供登录、注册、存储、诊断、报表及SW真实夹具；日期：2026-12-22。
     def do_GET(self):
         path = urlsplit(self.path).path
         if path in ("/", "/login", "/register", "/app"):
@@ -93,6 +93,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
                               {"Service-Worker-Allowed": "/"} if path == "/sw.js" else None)
         elif path == "/health":
             self.send_json(HTTPStatus.OK, {"ready": True})
+        elif path == "/shadow.html":
+            self.send_content(HTTPStatus.OK, Path(__file__).with_name("shadow.html").read_bytes())
         elif path == "/inspect":
             self.send_content(HTTPStatus.OK, Path(__file__).with_name("inspect.html").read_bytes())
         elif path == "/workflow":

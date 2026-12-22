@@ -1965,7 +1965,7 @@
     "/v1/tools/page_snapshot": {
       "post": {
         "operationId": "page_snapshot",
-        "description": "Read a bounded main-frame accessibility tree with document-bound refs",
+        "description": "Bounded main-frame AX tree with open shadow paths and document-bound refs",
         "requestBody": {
           "required": true,
           "content": {
@@ -2026,7 +2026,7 @@
     "/v1/tools/page_locate": {
       "post": {
         "operationId": "page_locate",
-        "description": "Locate exactly one CSS element in the main document",
+        "description": "Locate unique CSS in document or explicit open shadow host chain",
         "requestBody": {
           "required": true,
           "content": {
@@ -2068,6 +2068,15 @@
                     "maxLength": 2048,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "shadowHostPath": {
+                    "items": {
+                      "maxLength": 2048,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
                   }
                 },
                 "required": [
@@ -2101,6 +2110,9 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "includeOpenShadow": {
+                    "type": "boolean"
+                  },
                   "lease": {
                     "additionalProperties": false,
                     "properties": {
@@ -2213,6 +2225,15 @@
                     "maxLength": 2048,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "shadowHostPath": {
+                    "items": {
+                      "maxLength": 2048,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
                   }
                 },
                 "required": [
@@ -2436,7 +2457,7 @@
     "/v1/tools/page_pick_read": {
       "post": {
         "operationId": "page_pick_read",
-        "description": "Read selected main-document element and unique CSS candidates without clicking",
+        "description": "Read selected document or open shadow element and unique CSS candidates without clicking",
         "requestBody": {
           "required": true,
           "content": {
@@ -2604,7 +2625,7 @@
     "/v1/tools/page_upload": {
       "post": {
         "operationId": "page_upload",
-        "description": "Bind one bounded local file to a unique file input without reading its contents",
+        "description": "Bind and verify one local file; hidden file input requires explicit unique labelSelector in same root",
         "requestBody": {
           "required": true,
           "content": {
@@ -2612,6 +2633,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "labelSelector": {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "lease": {
                     "additionalProperties": false,
                     "properties": {
@@ -2890,7 +2916,7 @@
     "/v1/tools/page_click": {
       "post": {
         "operationId": "page_click",
-        "description": "Dispatch click; business success must be asserted separately",
+        "description": "Dispatch one verified click; optional visible text postcondition must change to expected",
         "requestBody": {
           "required": true,
           "content": {
@@ -2920,6 +2946,41 @@
                       "owner",
                       "token",
                       "generation"
+                    ],
+                    "type": "object"
+                  },
+                  "postcondition": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected": {
+                        "maxLength": 16384,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "selector": {
+                        "maxLength": 2048,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "shadowHostPath": {
+                        "items": {
+                          "maxLength": 2048,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxItems": 8,
+                        "type": "array"
+                      },
+                      "timeoutMs": {
+                        "maximum": 10000,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "selector",
+                      "expected",
+                      "timeoutMs"
                     ],
                     "type": "object"
                   },
@@ -3147,6 +3208,15 @@
                     "maxLength": 2048,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "shadowHostPath": {
+                    "items": {
+                      "maxLength": 2048,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
                   },
                   "timeoutMs": {
                     "maximum": 10000,

@@ -6,9 +6,9 @@
 
 **当前版本：0.1.13-poc · Windows x64 · VC++2019 / C++14 · 开发测试阶段**
 
-[下载 Windows x64 完整便携包](https://github.com/29583855/ai-browser-workbench/releases/download/v0.1.13-poc/AI-Browser-Workbench-0.1.13-win64-20261106.zip) · [Release 与 SHA-256](https://github.com/29583855/ai-browser-workbench/releases/tag/v0.1.13-poc) · [发布与下载说明](docs/52_GitHub发布与下载说明.md)
+[下载 Windows x64 完整便携包](https://github.com/29583855/ai-browser-workbench/releases/download/v0.1.13-poc.shadow.20261222/AI-Browser-Workbench-0.1.13-win64-shadow-20261222.zip) · [Release 与 SHA-256](https://github.com/29583855/ai-browser-workbench/releases/tag/v0.1.13-poc.shadow.20261222) · [发布与下载说明](docs/52_GitHub发布与下载说明.md)
 
-GitHub 首次发布：2026-11-25。本次发布沿用 2026-11-06 已构建的 Release 便携包；产品源码与包内快照一致，仓库补充了发布入口和说明。
+2026-12-22 开发预览：新增 Shadow DOM 组件定位、点击命中验证、文件上传入口核验与提交结果检查。[本次更新说明](docs/releases/v0.1.13-poc.shadow.20261222.md)
 
 [功能说明](docs/47_软件功能说明.md) · [使用与部署](docs/48_软件使用与运行环境配置指南.md) · [源码编译](docs/49_源码编译环境搭建指南.md) · [测试证据](docs/44_官方支付OIDC与多机调度实施验收.md)
 
@@ -36,7 +36,7 @@ GitHub 首次发布：2026-11-25。本次发布沿用 2026-11-06 已构建的 Re
 | 模块 | 当前能力 |
 | --- | --- |
 | 环境管理 | 独立 Profile、分组、模板及历史回滚、配置导入导出、持久批次、归档/回收/恢复 |
-| 网页操作 | 主文档语义快照、唯一 CSS 定位、填写/点击/原生选择框、文本读取、断言、截图 |
+| 网页操作 | 主框架与开放 Shadow DOM 语义快照、分层唯一 CSS 定位及命中核验、填写/点击/原生选择框、文本读取、断言、截图 |
 | 操作辅助 | 探查高亮、只读动作预览、鼠标拾取、功能候选发现、多页面与诊断 |
 | 文件与数据 | 单文件上传、下载完成核对、Schema 提取、字符串数组、有界动作批次 |
 | RPA | 参数化录制、原生拖拽画布、DSL 1.0/1.1、分支/循环/子流程、不可变发布、暂停/恢复/取消 |
@@ -64,7 +64,7 @@ GitHub 首次发布：2026-11-25。本次发布沿用 2026-11-06 已构建的 Re
 
 普通运行无需安装 VS、Python、Node.js 或外部数据库。Python 只在运行附带练习站和开发脚本时需要。当前已有 Windows 11 x64 本机与复制部署证据；Windows 10 和第二台干净物理机仍待验收。
 
-`dist/` 和大型浏览器运行时不随 Git 源码提交。完整运行包及校验文件通过 [GitHub Releases](https://github.com/29583855/ai-browser-workbench/releases/tag/v0.1.13-poc) 下载；便携包目录、参数和校验方式见[运行配置指南](docs/48_软件使用与运行环境配置指南.md)。
+`dist/` 和大型浏览器运行时不随 Git 源码提交。完整运行包及校验文件通过 [GitHub Releases](https://github.com/29583855/ai-browser-workbench/releases/tag/v0.1.13-poc.shadow.20261222) 下载；便携包目录、参数和校验方式见[运行配置指南](docs/48_软件使用与运行环境配置指南.md)。
 
 ### 方式二：从源码构建
 
@@ -215,6 +215,8 @@ New-Item -ItemType Directory -Path .run -Force | Out-Null
 | --- | --- |
 | [软件功能说明](docs/47_软件功能说明.md) | 当前能力、工具索引与边界 |
 | [使用与运行环境](docs/48_软件使用与运行环境配置指南.md) | 从解压到网页操作、后台和节点配置 |
+| [开放组件操作示例与测试报告](docs/55_ShadowDOM精确定位与发布测试报告.md) | 同名按钮消歧、鼠标拾取、封面绑定、严格后置条件 |
+| [本地运行包使用说明](docs/53_本地运行包使用说明.md) | 本机运行包自检、网页测试和自动化流程 |
 | [源码编译环境](docs/49_源码编译环境搭建指南.md) | 固定工具链、双配置、回归与新包生成 |
 | [开发与验收台账](docs/13_执行记录与验收台账.md) | 任务状态及证据 |
 | [微信公众号宣传稿](docs/51_微信公众号宣传文案.md) | 场景介绍与发布文案 |

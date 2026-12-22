@@ -498,7 +498,7 @@ struct Validator
     explicit Validator(const Json &value) : definition(value), input(value.at("inputSchema"))
     {
     }
-    // 用途：逐节点验证类型、文件动作、只读输出、静态导航范围和显式循环上限；日期：2026-11-05。
+    // 用途：逐节点验证类型、文件动作、只读输出、静态导航范围和显式循环上限；日期：2026-12-22。
     void Step(const Json &step, const std::string &path)
     {
         Check(step.is_object() && step.contains("id") && step.contains("type"), path,
@@ -598,7 +598,25 @@ struct Validator
         if (extended && (type == "set" || type == "readText" || type == "assertText" || type == "assert" ||
                          type == "readTexts"))
             fields.insert("onError");
+        if (extended && fields.count("selector") && type != "readTexts")
+            fields.insert("shadowHostPath");
+        if (type == "upload")
+            fields.insert("labelSelector");
         Fields(step, path, fields, required);
+        // 用途：验证流程定位及业务断言的每段开放宿主路径；日期：2026-12-22。
+        const auto validateHosts = [&](const Json &item)
+        {
+            if (!item.contains("shadowHostPath"))
+                return;
+            const auto &hosts = item.at("shadowHostPath");
+            Check(extended && hosts.is_array() && hosts.size() <= 8, path,
+                  "Expected at most eight open shadow hosts in DSL 1.1");
+            for (const auto &host : hosts)
+                Text(host, path + "/shadowHostPath", 2048);
+        };
+        validateHosts(step);
+        if (step.contains("labelSelector"))
+            Text(step.at("labelSelector"), path + "/labelSelector", 2048);
         if (step.contains("onError"))
         {
             const auto &route = step.at("onError");
@@ -656,8 +674,13 @@ struct Validator
         {
             const auto &assertion = type == "click" ? step.at("postcondition") : step;
             if (type == "click")
-                Fields(assertion, path + "/postcondition", {"selector", "expected", "timeoutMs"},
+                Fields(assertion, path + "/postcondition",
+                       {"selector", "expected", "timeoutMs", "shadowHostPath", "requireChange"},
                        {"selector", "expected", "timeoutMs"});
+            validateHosts(assertion);
+            if (assertion.contains("requireChange"))
+                Check(extended && assertion.at("requireChange").is_boolean(), path,
+                      "requireChange must be boolean in DSL 1.1");
             Text(assertion.at("selector"), path + "/selector", 2048);
             Typed(assertion.at("expected"), input, path + "/expected", "string", 16384, variables);
             Number(assertion.at("timeoutMs"), path + "/timeoutMs", 1, 10000);
@@ -1281,7 +1304,7 @@ struct WorkflowEngine::Impl
             run.record["steps"][ordinal].value("handled", false) ? "handled-error" : "succeeded";
         Save(run);
     }
-    // 用途：解释已校验图及有界文件/数组节点，输出带敏感标记且写入不重试；日期：2026-11-05。
+    // 用途：解释已校验流程，保存脱敏点击摘要和未知结果，写入不重试；日期：2026-12-22。
     void Flow(Run &run, const std::string &name, size_t depth)
     {
         const auto flow = name == "main" ? Json{{"entry", run.definition.at("entry")},
@@ -1341,6 +1364,9 @@ struct WorkflowEngine::Impl
                     else
                     {
                         arguments = {{"selector", step.at("selector")}};
+                        for (const auto &key : {"shadowHostPath", "labelSelector"})
+                            if (step.contains(key))
+                                arguments[key] = step.at(key);
                         if (type == "upload")
                             arguments["path"] = Evaluate(step.at("path"), run.input, run.values);
                         if (type == "readTexts")
@@ -1372,6 +1398,15 @@ struct WorkflowEngine::Impl
                                                        {"stepId", current},
                                                        {"ordinal", ordinal}};
                     const auto result = run.dispatch(type, arguments);
+                    if (type == "click")
+                    {
+                        std::lock_guard<std::mutex> lock(mutex);
+                        auto &record = run.record["steps"][ordinal];
+                        for (const auto &key : {"dispatched", "scope", "hitPoint", "hitVerified",
+                                                "businessOutcome", "tagName", "pageId"})
+                            if (result.contains(key))
+                                record[key] = result.at(key);
+                    }
                     if (type == "readText")
                         Assign(run, step.at("variable"), result.at("text"), true);
                     if (type == "readTexts")
@@ -1381,6 +1416,14 @@ struct WorkflowEngine::Impl
             }
             catch (const Error &error)
             {
+                if (type == "click" && error.outcome_unknown)
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    auto &record = run.record["steps"][ordinal];
+                    record["businessOutcome"] = "unknown";
+                    if (error.code == "WORKFLOW_POSTCONDITION_UNCONFIRMED")
+                        record["dispatched"] = true;
+                }
                 if (error.outcome_unknown || !step.contains("onError") ||
                     std::find(step.at("onError").at("codes").begin(), step.at("onError").at("codes").end(),
                               error.code) == step.at("onError").at("codes").end())

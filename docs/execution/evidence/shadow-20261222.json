@@ -1,0 +1,255 @@
+{
+  "date": "2026-12-22",
+  "environment": "Windows x64 / VS2019 v142 Release C++14",
+  "externalSitesTested": false,
+  "tests": {
+    "CLI3": {
+      "result": "passed",
+      "reportSha256": "a946f17558cb5d84ee72503c15df83ab97b1d3dba61091302eb24bddae20eea9",
+      "counts": {
+        "checks": 14,
+        "events": 179
+      },
+      "checks": [
+        "ordinary-click-and-css-isolation",
+        "bounded-unique-open-only",
+        "discovery-default-and-explicit-open-roots",
+        "native-date-and-single-open-root",
+        "semantic-snapshot-actionable-scoped-refs",
+        "picker-twice-stop-zero-submits",
+        "hidden-disabled-covered-partial-scroll-spa-fill",
+        "exactly-once-confirmed-preexisting-refused-unknown",
+        "hidden-file-label-and-file-verified",
+        "navigation-invalidation-and-budget-500",
+        "depth-limit-explicit-locator-still-works",
+        "changing-elements-truncated-stable-target-available",
+        "workflow-explicit-confirmation-account-title-file-publish",
+        "workflow-prior-refused-unknown-no-replay"
+      ]
+    },
+    "MCP3": {
+      "result": "passed",
+      "reportSha256": "b7a3d4a3b03933eb30aba30d6b95b1f079eeac042ec5eda6e93bf319f692cc34",
+      "counts": {
+        "checks": 14,
+        "events": 179
+      },
+      "checks": [
+        "ordinary-click-and-css-isolation",
+        "bounded-unique-open-only",
+        "discovery-default-and-explicit-open-roots",
+        "native-date-and-single-open-root",
+        "semantic-snapshot-actionable-scoped-refs",
+        "picker-twice-stop-zero-submits",
+        "hidden-disabled-covered-partial-scroll-spa-fill",
+        "exactly-once-confirmed-preexisting-refused-unknown",
+        "hidden-file-label-and-file-verified",
+        "navigation-invalidation-and-budget-500",
+        "depth-limit-explicit-locator-still-works",
+        "changing-elements-truncated-stable-target-available",
+        "workflow-explicit-confirmation-account-title-file-publish",
+        "workflow-prior-refused-unknown-no-replay"
+      ]
+    },
+    "HTTP3": {
+      "result": "passed",
+      "reportSha256": "d961104525db47ae5cb2edc11ca63f04b6c082c01e599b9ec4aa8f2e347f14f5",
+      "counts": {
+        "checks": 14,
+        "events": 157
+      },
+      "checks": [
+        "ordinary-click-and-css-isolation",
+        "bounded-unique-open-only",
+        "discovery-default-and-explicit-open-roots",
+        "native-date-and-single-open-root",
+        "semantic-snapshot-actionable-scoped-refs",
+        "picker-twice-stop-zero-submits",
+        "hidden-disabled-covered-partial-scroll-spa-fill",
+        "exactly-once-confirmed-preexisting-refused-unknown",
+        "hidden-file-label-and-file-verified",
+        "navigation-invalidation-and-budget-500",
+        "depth-limit-explicit-locator-still-works",
+        "changing-elements-truncated-stable-target-available",
+        "workflow-explicit-confirmation-account-title-file-publish",
+        "workflow-prior-refused-unknown-no-replay"
+      ]
+    },
+    "desktop3": {
+      "result": "passed",
+      "reportSha256": "fa6acb182d3a5f1f0c95e04fb2d3b46563efc805b298abc60b93a7de87343f2c",
+      "counts": {
+        "checks": 6,
+        "steps": 24
+      },
+      "checks": [
+        "desktop-record-stop-produces-parameterized-draft-with-one-submit",
+        "recorded-draft-opens-on-canvas-and-shared-validation-accepts-configuration",
+        "canvas-publication-binds-original-profile-even-after-selection-changes",
+        "main-window-runs-canvas-publication-with-cleared-input-and-one-submit",
+        "desktop-pick-prefill-inspect-preview-and-confirm-shadow-publication",
+        "desktop-associated-file-binding"
+      ]
+    },
+    "browser2": {
+      "result": "passed",
+      "reportSha256": "74dd028545484af26169f7b2dab6b7e82220736435fcb9200d6a67bc74b50d7a",
+      "counts": {
+        "scenarios": 6,
+        "commands": 124
+      }
+    },
+    "credentials2": {
+      "result": "passed",
+      "reportSha256": "0711c9d68a95da8641d2bd47246644b585ba397cc252f54c835ec18e94545937",
+      "counts": {
+        "checks": 8,
+        "calls": 77
+      }
+    },
+    "workflow": {
+      "result": "passed",
+      "reportSha256": "87e8e99f59fe82117635a582bbdc9aebf17242a18704536b9a34f38eab605c97",
+      "counts": {
+        "checks": 13,
+        "flows": 20,
+        "negatives": 34,
+        "commands": 1
+      }
+    },
+    "files": {
+      "result": "passed",
+      "reportSha256": "4074a2eee4cbe0ab2f317d16dc91d48a63c9555ebcbeec52669f434f41e88e99",
+      "counts": {
+        "checks": 5,
+        "commands": 108
+      }
+    },
+    "inspector": {
+      "result": "passed",
+      "reportSha256": "4992a250f69e8aa19316bcd674dd15df6f43ecca569e09f0a4cfcbb1f8e27e88",
+      "counts": {
+        "checks": 6,
+        "commands": 135
+      }
+    },
+    "recording": {
+      "result": "passed",
+      "reportSha256": "d385e6cd7468b91497a06776aafc70140786e1fee465e81f210fd193fee884e8",
+      "counts": {
+        "checks": 11,
+        "calls": 105
+      }
+    },
+    "discovery": {
+      "result": "passed",
+      "reportSha256": "18ea604b59fbda9c1a6378bae9dd33fe472e96c774a41ee111aa9afe1367777d",
+      "counts": {
+        "checks": 5
+      }
+    },
+    "content": {
+      "result": "passed",
+      "reportSha256": "82f199ad4ea6eeb36348d78848c55eb62bbf01b1da7634021ddca390c068a005",
+      "counts": {
+        "checks": 15,
+        "commands": 327
+      }
+    },
+    "baseline": {
+      "result": "passed",
+      "reportSha256": "ba0dadfc4e0362c5d19bf8f44ec1a86e47c74ea42527cbe8fd7b511b218087ac",
+      "counts": {
+        "checks": 2,
+        "events": 13
+      },
+      "checks": [
+        "ordinary-click-and-css-isolation",
+        "host-dispatched-zero-publications"
+      ]
+    },
+    "sourceAudit": {
+      "reportSha256": "146e307482b346175503b985e5493c7a104335b111db0a976a821d2b27beb1b4",
+      "result": "passed",
+      "errors": [],
+      "ownSourceFiles": 135,
+      "placeholderMarkersFound": 0
+    },
+    "candidatePackage": {
+      "reportSha256": "2a8272d705d8d996c1de3cbec6b2b409653a05c05c508ad399903849f6a3ad2d",
+      "result": "passed",
+      "checks": [
+        "archive-and-every-file-verified-pristine-data",
+        "self-test-passes-with-desktop-open-and-keeps-user-catalog-unchanged",
+        "normal-gui-launcher-and-close",
+        "cli-mcp-launchers-no-extra-stdout-and-consistent-version",
+        "api-launcher-from-unrelated-cwd-authentication-and-shutdown",
+        "admin-start-restart-stop-launchers-with-endpoint-read-contention",
+        "double-click-self-test-cmd-full-hash-check",
+        "tampered-package-rejected",
+        "missing-crt-rejected-before-starting-executables",
+        "copied-source-vs2019-release-build-and-tests"
+      ],
+      "secondCleanMachineTested": false,
+      "archiveSha256": "50fd21a1191b825b8e2e30a517a49a2d00cd4ecc5db134a8c9554e28c352a23f",
+      "manifestFiles": 2168
+    },
+    "candidateSelfTest": {
+      "reportSha256": "ef7a7efc7320123db24f90669b659f61324671a4df6c6f2c090db8f88731f947",
+      "result": "passed",
+      "checks": [
+        "package-sha256",
+        "awb-core-tests.exe",
+        "awb-storage-tests.exe",
+        "admin-account-orders-payments-entitlement-seats-ledger",
+        "workbench.exe",
+        "workbench.exe",
+        "native-flow-canvas-19-checks",
+        "capabilities",
+        "app-local-release-crt",
+        "profile_create",
+        "admin_policy",
+        "profile_export",
+        "profile_import",
+        "profile_group_create",
+        "profile_template_create",
+        "profile_template_history",
+        "profile_template_rollback",
+        "profile_template_instantiate",
+        "free-policy-groups-templates-config-import-export",
+        "profile_batch",
+        "profile_batch",
+        "profile_batch_get",
+        "immutable-template-history-and-durable-batch-deduplication",
+        "profile_batch_archive",
+        "profile_batch_list",
+        "profile_batch",
+        "batch-retention-paging-and-archived-request-deduplication",
+        "browser_start",
+        "lease_acquire",
+        "browser_navigate",
+        "page_locate",
+        "page_fill",
+        "page_locate",
+        "page_click",
+        "page_wait_text",
+        "offline-page-server-receipt",
+        "browser_stop",
+        "mcp-initialize-tools-list",
+        "capabilities",
+        "default-portable-root-from-unrelated-cwd",
+        "self-test-keeps-live-user-data-isolated"
+      ],
+      "errors": []
+    }
+  },
+  "releaseSha256": {
+    "awb-core-tests.exe": "6f4985057f097d01a2b5df3f1f4c079f548bf0aa649ce83ec5ded7a17c7ad19f",
+    "awb-storage-tests.exe": "d962b368561899dae6c64e3c0f7c1e34442d4a57fcc1efdbc7b6847bb49107b8",
+    "workbench-admin.exe": "f5a99104888f94d1018de7f735519726b44fc28c28d97c445bde58286acbee32",
+    "workbench-cli.exe": "9857336ddb1eee3e543bd669443108989a2daf5b248a8c8c9feba20db6f4dbbc",
+    "workbench-mcp.exe": "8038a974bdc1319582dfb88b72c1e751ace2aa7d7b31dd72a2a39356cd92c22d",
+    "workbench-node.exe": "b09ce6bf411c0cdab9eefd93b39c3fb878e3dc97b33c1526b560460640418b39",
+    "workbench.exe": "82550a485f956ad934f786df1cae981387f4b3c2e5a966719cbd5423ec3c53e1"
+  }
+}

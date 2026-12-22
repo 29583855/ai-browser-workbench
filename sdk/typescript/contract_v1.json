@@ -1,6 +1,7 @@
 {
   "capabilities": {
     "actionPreview": true,
+    "associatedFileInput": true,
     "batchAtomic": false,
     "catalogSchemaVersion": 7,
     "centralEntitlements": true,
@@ -40,7 +41,7 @@
     "mode": "development-poc-not-commercial-release",
     "modelProvider": "chat-completions-json-v1",
     "multiNodeScheduler": "outbound-signed-v1",
-    "nativeElementPicker": "main-document-preview",
+    "nativeElementPicker": "main-document-and-open-shadow-preview",
     "nativeSelect": true,
     "nativeWin32Shell": true,
     "nodeMtlsCertificateSelection": true,
@@ -51,6 +52,8 @@
     ],
     "oidcAuthorizationCodePkce": true,
     "oopifActions": false,
+    "openShadowDiscovery": true,
+    "openShadowDom": true,
     "originScope": true,
     "pageActionBatch": true,
     "persistentProcessOwnership": true,
@@ -79,12 +82,14 @@
     "schemaExtraction": "awb-scalar-extraction-v1-array",
     "scopedSecretRef": true,
     "secretCapturePolicy": "block-instance-screenshots-after-use",
+    "shadowHostPathMaxDepth": 8,
     "siteKnowledgePackages": "data-only-v1",
     "sqliteCatalog": true,
     "stringArrayExtraction": true,
     "structuredAssertions": true,
     "uniqueCssLocator": true,
     "validatedModelDrafts": true,
+    "verifiedClickPostcondition": true,
     "version": "0.1.13-poc",
     "visualFlowCanvas": "dsl1-native-editor-preview",
     "workflowCheckpointMetadata": true,
@@ -1348,7 +1353,7 @@
       "name": "browser_navigate"
     },
     {
-      "description": "Read a bounded main-frame accessibility tree with document-bound refs",
+      "description": "Bounded main-frame AX tree with open shadow paths and document-bound refs",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1392,7 +1397,7 @@
       "name": "page_snapshot"
     },
     {
-      "description": "Locate exactly one CSS element in the main document",
+      "description": "Locate unique CSS in document or explicit open shadow host chain",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1430,6 +1435,15 @@
             "maxLength": 2048,
             "minLength": 1,
             "type": "string"
+          },
+          "shadowHostPath": {
+            "items": {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -1446,6 +1460,9 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "includeOpenShadow": {
+            "type": "boolean"
+          },
           "lease": {
             "additionalProperties": false,
             "properties": {
@@ -1541,6 +1558,15 @@
             "maxLength": 2048,
             "minLength": 1,
             "type": "string"
+          },
+          "shadowHostPath": {
+            "items": {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -1700,7 +1726,7 @@
       "name": "page_pick_start"
     },
     {
-      "description": "Read selected main-document element and unique CSS candidates without clicking",
+      "description": "Read selected document or open shadow element and unique CSS candidates without clicking",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1817,10 +1843,15 @@
       "name": "page_fill"
     },
     {
-      "description": "Bind one bounded local file to a unique file input without reading its contents",
+      "description": "Bind and verify one local file; hidden file input requires explicit unique labelSelector in same root",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "labelSelector": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
           "lease": {
             "additionalProperties": false,
             "properties": {
@@ -2035,7 +2066,7 @@
       "name": "page_fill_secret"
     },
     {
-      "description": "Dispatch click; business success must be asserted separately",
+      "description": "Dispatch one verified click; optional visible text postcondition must change to expected",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2061,6 +2092,41 @@
               "owner",
               "token",
               "generation"
+            ],
+            "type": "object"
+          },
+          "postcondition": {
+            "additionalProperties": false,
+            "properties": {
+              "expected": {
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "selector": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              "shadowHostPath": {
+                "items": {
+                  "maxLength": 2048,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "timeoutMs": {
+                "maximum": 10000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "selector",
+              "expected",
+              "timeoutMs"
             ],
             "type": "object"
           },
@@ -2237,6 +2303,15 @@
             "maxLength": 2048,
             "minLength": 1,
             "type": "string"
+          },
+          "shadowHostPath": {
+            "items": {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
           },
           "timeoutMs": {
             "maximum": 10000,

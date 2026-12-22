@@ -74,6 +74,7 @@ constexpr int RepairMenu = 915;
 constexpr int DoctorMenu = 916;
 constexpr int LibraryManagerMenu = 917;
 constexpr int AccountMenu = 918;
+constexpr int UploadMenu = 919;
 constexpr int FirstAssetMenu = 920;
 constexpr int FirstLibraryMenu = 940;
 const char *LibraryCommands[] = {"admin_summary",
@@ -259,7 +260,7 @@ void Refresh(WindowState &state, const std::string &preferred_id = "")
         }
     }
 }
-// 用途：在单工作线程执行真实命令，保持窗口消息循环响应；日期：2026-11-03。
+// 用途：在单工作线程执行真实命令，保持窗口消息循环响应；日期：2026-12-22。
 void RunCommand(HWND window, WindowState &state, const std::string &command, awb::Json arguments,
                 const std::string &context_profile = "")
 {
@@ -282,12 +283,23 @@ void RunCommand(HWND window, WindowState &state, const std::string &command, awb
             {
                 awb::Json answer;
                 if (command == "ui_fill" || command == "ui_click" || command == "ui_text" ||
-                    command == "ui_preview" || command == "ui_select")
+                    command == "ui_preview" || command == "ui_select" || command == "ui_upload")
                 {
                     awb::Json page{{"profileId", arguments.at("profileId")},
                                    {"lease", arguments.at("lease")},
                                    {"selector", arguments.at("selector")}};
+                    if (arguments.contains("shadowHostPath"))
+                        page["shadowHostPath"] = arguments.at("shadowHostPath");
                     const auto located = state.service->Execute("page_locate", page);
+                    page.erase("shadowHostPath");
+                    if (command == "ui_click" && arguments.contains("postcondition"))
+                        page["postcondition"] = arguments.at("postcondition");
+                    if (command == "ui_upload")
+                    {
+                        page["path"] = arguments.at("path");
+                        if (arguments.contains("labelSelector"))
+                            page["labelSelector"] = arguments.at("labelSelector");
+                    }
                     page.erase("selector");
                     page["ref"] = located.at("ref");
                     if (command == "ui_fill")
@@ -298,6 +310,7 @@ void RunCommand(HWND window, WindowState &state, const std::string &command, awb
                         page["values"] = awb::Json::array({arguments.at("value")});
                     answer = state.service->Execute(command == "ui_fill"      ? "page_fill"
                                                     : command == "ui_click"   ? "page_click"
+                                                    : command == "ui_upload"  ? "page_upload"
                                                     : command == "ui_preview" ? "page_preview"
                                                     : command == "ui_select"  ? "page_select"
                                                                               : "page_text",
@@ -322,7 +335,7 @@ void RunCommand(HWND window, WindowState &state, const std::string &command, awb
                 result.release();
         });
 }
-// 用途：管理真实控件、分组模板及本地后台菜单，异步结果回到UI线程；日期：2026-11-05。
+// 用途：管理真实控件、分组模板及本地后台菜单，异步结果回到UI线程；日期：2026-12-22。
 LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
     auto *state = reinterpret_cast<WindowState *>(GetWindowLongPtrW(window, GWLP_USERDATA));
@@ -390,7 +403,7 @@ LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
             theme.profiles = state->profiles;
             SendMessageW(state->name, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"输入环境名称"));
             SendMessageW(state->selector, EM_SETCUEBANNER, TRUE,
-                         reinterpret_cast<LPARAM>(L"CSS 选择器或 JSON 文件完整路径"));
+                         reinterpret_cast<LPARAM>(L"CSS、含 shadowHostPath 的定位 JSON 或文件路径"));
             SendMessageW(state->value, EM_SETCUEBANNER, TRUE,
                          reinterpret_cast<LPARAM>(L"隐藏输入，提交后清空"));
             theme.Layout();
@@ -526,7 +539,15 @@ LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
             const auto changed_profile = result->value("profileId", "");
             if (success && result->value("command", "") == "page_pick_read" &&
                 result->at("result").value("state", "") == "picked")
-                SetWindowTextW(state->selector, awb::Wide(result->at("result").at("selector")).c_str());
+            {
+                const auto &picked = result->at("result");
+                const auto descriptor = awb::Json{{"selector", picked.at("selector")},
+                                                  {"shadowHostPath", picked.at("shadowHostPath")}};
+                SetWindowTextW(state->selector, awb::Wide(picked.at("shadowHostPath").empty()
+                                                              ? picked.at("selector").get<std::string>()
+                                                              : descriptor.dump())
+                                                    .c_str());
+            }
             const auto selected = SendMessageW(state->profiles, LB_GETCURSEL, 0, 0);
             if (success && selected != LB_ERR && static_cast<size_t>(selected) < state->ids.size() &&
                 state->ids[static_cast<size_t>(selected)] == changed_profile)
@@ -719,7 +740,10 @@ LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
                     arguments.update(awb::ParseExternalJson(
                         awb::ReadFileBounded(ControlText(state->selector), 256 * 1024), 40));
                 else
+                {
                     arguments["query"] = awb::Utf8(ControlText(state->selector));
+                    arguments["includeOpenShadow"] = true;
+                }
                 arguments["profileId"] = id;
                 arguments["lease"] = state->leases.at(id);
                 RunCommand(window, *state, button == DiscoverMenu ? "page_discover" : "workflow_repair_draft",
@@ -909,7 +933,7 @@ LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
             else if (button == NavigateButton || button == SnapshotButton || button == LocateButton ||
                      button == FillButton || button == ClickButton || button == TextButton ||
                      button == InspectButton || button == ClearHighlightButton || button == PreviewButton ||
-                     button == SelectButton)
+                     button == SelectButton || button == UploadMenu)
             {
                 const auto held = state->leases.find(id);
                 if (held == state->leases.end())
@@ -924,11 +948,39 @@ LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
                           : button == ClearHighlightButton ? "page_clear_highlight"
                           : button == PreviewButton        ? "ui_preview"
                           : button == SelectButton         ? "ui_select"
+                          : button == UploadMenu           ? "ui_upload"
                                                            : "ui_text";
                 if (button == NavigateButton)
                     arguments["url"] = awb::Utf8(ControlText(state->url));
                 else if (button != SnapshotButton && button != ClearHighlightButton)
-                    arguments["selector"] = awb::Utf8(ControlText(state->selector));
+                {
+                    const auto text = awb::Utf8(ControlText(state->selector));
+                    if (text.find_first_not_of(" \r\n\t") == text.find('{') &&
+                        text.find('{') != std::string::npos)
+                    {
+                        const auto spec = awb::ParseExternalJson(text, 12);
+                        for (const auto &item : spec.items())
+                        {
+                            const auto &key = item.key();
+                            if (key != "selector" && key != "shadowHostPath" && key != "postcondition" &&
+                                key != "labelSelector")
+                                throw awb::Error("INVALID_ARGUMENTS", "定位 JSON 存在不支持的字段");
+                            if (key == "selector" || key == "shadowHostPath" ||
+                                (key == "postcondition" && button == ClickButton) ||
+                                (key == "labelSelector" && button == UploadMenu))
+                                arguments[key] = item.value();
+                        }
+                        if (!spec.contains("selector"))
+                            throw awb::Error("INVALID_ARGUMENTS", "缺少 selector");
+                    }
+                    else
+                        arguments["selector"] = text;
+                }
+                if (button == UploadMenu)
+                {
+                    arguments["path"] = awb::Utf8(ControlText(state->value));
+                    SetWindowTextW(state->value, L"");
+                }
                 if (button == InspectButton)
                     arguments["highlight"] = true;
                 if (button == FillButton || button == SelectButton)
@@ -990,7 +1042,7 @@ LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
 }
 } // namespace
 
-// 用途：创建可运行原生壳，smoke模式验证真实控件后退出；日期：2026-11-03。
+// 用途：创建可运行原生壳，smoke模式验证真实控件后退出；日期：2026-12-22。
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 {
     try
@@ -1057,12 +1109,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
         AppendMenuW(picker_menu, MF_STRING, PickerStartMenu, L"开始鼠标拾取");
         AppendMenuW(picker_menu, MF_STRING, PickerReadMenu, L"读取所选元素");
         AppendMenuW(picker_menu, MF_STRING, PickerStopMenu, L"退出拾取（不补发点击）");
+        AppendMenuW(picker_menu, MF_STRING, UploadMenu, L"绑定文件（值框填文件完整路径）");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(picker_menu), L"元素拾取（预览）");
         const auto automation_menu = CreatePopupMenu();
         AppendMenuW(automation_menu, MF_STRING, CredentialsMenu, L"管理当前环境凭据");
         AppendMenuW(automation_menu, MF_STRING, DebugNextMenu, L"下次流程从首节点暂停调试");
         AppendMenuW(automation_menu, MF_STRING, DebuggerMenu, L"打开当前运行调试器");
-        AppendMenuW(automation_menu, MF_STRING, DiscoverMenu, L"查找功能（选择器框输入名称）");
+        AppendMenuW(automation_menu, MF_STRING, DiscoverMenu, L"查找功能（含开放根，选择器框输入名称）");
         AppendMenuW(automation_menu, MF_STRING, RepairMenu, L"从JSON文件生成定位修复草稿");
         AppendMenuW(automation_menu, MF_STRING, DoctorMenu, L"只读状态诊断");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(automation_menu), L"凭据与调试");

@@ -360,6 +360,15 @@
               "minLength": 1,
               "maxLength": 64,
               "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "shadowHostPath": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
             }
           },
           "required": [
@@ -403,6 +412,18 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 10000
+                },
+                "shadowHostPath": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  }
+                },
+                "requireChange": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -417,6 +438,15 @@
               "minLength": 1,
               "maxLength": 64,
               "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "shadowHostPath": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
             }
           },
           "required": [
@@ -457,6 +487,15 @@
               "minLength": 1,
               "maxLength": 64,
               "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "shadowHostPath": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
             }
           },
           "required": [
@@ -501,6 +540,15 @@
             },
             "onError": {
               "$ref": "#/definitions/errorRoute"
+            },
+            "shadowHostPath": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
             }
           },
           "required": [
@@ -716,6 +764,15 @@
             },
             "onError": {
               "$ref": "#/definitions/errorRoute"
+            },
+            "shadowHostPath": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
             }
           },
           "required": [
@@ -802,6 +859,20 @@
               "minLength": 1,
               "maxLength": 64,
               "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "shadowHostPath": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            },
+            "labelSelector": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
             }
           },
           "required": [

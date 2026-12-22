@@ -42,15 +42,16 @@ class Browser
     Json Status() const;
     // 用途：跳转允许域并等待文档就绪，超时不自动重发；日期：2026-11-03。
     Json Navigate(const std::string &url);
-    // 用途：读取AX语义树，生成绑定文档的有限元素引用；日期：2026-11-03。
+    // 用途：读取AX语义树，生成绑定文档的有限元素引用；日期：2026-12-22。
     Json Snapshot();
-    // 用途：在当前主文档唯一匹配CSS，生成可验证引用；日期：2026-11-03。
-    Json Locate(const std::string &selector);
-    // 用途：探查唯一元素、返回无字段值的动作草稿，并按需高亮该节点；日期：2026-11-04。
-    Json Inspect(const std::string &selector, bool highlight);
-    // 用途：只读发现主文档可见功能候选，返回唯一CSS与语义近似而不自动点击；日期：2026-11-05。
-    Json Discover(const std::string &query, const std::string &role, size_t limit);
-    // 用途：只读预览点击、填写或选择的当前条件，不派发网页动作；日期：2026-11-04。
+    // 用途：在主文档或指定开放根中唯一匹配CSS，生成可验证引用；日期：2026-12-22。
+    Json Locate(const std::string &selector, const Json &hosts = Json::array());
+    // 用途：探查唯一元素、返回无字段值的动作草稿，并按需高亮该节点；日期：2026-12-22。
+    Json Inspect(const std::string &selector, bool highlight, const Json &hosts = Json::array());
+    // 用途：只读发现主文档及可选开放根中的可见功能候选，返回唯一CSS与语义近似而不自动点击；日期：2026-12-22。
+    Json Discover(const std::string &query, const std::string &role, size_t limit,
+                  bool include_open_shadow = false);
+    // 用途：只读预览点击、填写或选择的当前条件，不派发网页动作；日期：2026-12-22。
     Json Preview(const std::string &reference, const std::string &action);
     // 用途：清除本实例的调试高亮，不改网页样式或业务数据；日期：2026-11-04。
     Json ClearHighlight();
@@ -62,18 +63,20 @@ class Browser
     Json FillSecret(const std::string &reference, const std::string &value, const std::string &origin);
     // 用途：读取当前真实文档来源，供凭据库实施来源绑定；日期：2026-11-05。
     std::string CurrentOrigin();
-    // 用途：唯一引用解析后通过CDP输入事件点击，已发送失败不自动重试；日期：2026-11-03。
-    Json Click(const std::string &reference);
+    // 用途：唯一引用解析后通过CDP输入事件点击，已发送失败不自动重试；日期：2026-12-22。
+    Json Click(const std::string &reference, const Json &postcondition = Json::object(),
+               bool workflow = false);
     // 用途：读取受限元素文本，用于业务断言；日期：2026-11-03。
     Json Text(const std::string &reference);
-    // 用途：有界等待唯一控件满足文本断言，不重发网页业务；日期：2026-11-03。
-    Json WaitText(const std::string &selector, const std::string &expected, int timeout_ms);
+    // 用途：有界等待唯一控件满足文本断言，不重发网页业务；日期：2026-12-22。
+    Json WaitText(const std::string &selector, const std::string &expected, int timeout_ms,
+                  const Json &hosts = Json::array(), bool visible = false);
     // 用途：抓取PNG，返回编码数据供受管证据存储；日期：2026-11-03。
     Json Screenshot();
     // 用途：按有界标量及字符串数组Schema读取主文档公开数据，返回逐字段错误；日期：2026-11-05。
     Json Extract(const Json &schema, const Json &bindings);
-    // 用途：将受控本地文件绑定到唯一文件输入控件，返回文件元数据而不读取文件正文；日期：2026-11-05。
-    Json Upload(const std::string &reference, const std::wstring &path);
+    // 用途：将受控本地文件绑定到唯一文件输入控件；隐藏文件框须给出同根可见的关联标签或入口；日期：2026-12-22。
+    Json Upload(const std::string &reference, const std::wstring &path, const std::string &label = "");
     // 用途：为当前页面设置受控下载目录并返回规范路径，禁止目录重解析点；日期：2026-11-05。
     Json ConfigureDownloads(const std::wstring &directory);
     // 用途：等待唯一匹配下载的完成事件并核对实际普通文件，超时不重发下载；日期：2026-11-05。
@@ -110,9 +113,9 @@ class Browser
     Json RecordingControl(const std::string &operation);
     // 用途：报告是否存在未停止录制，供共享入口排斥回放或页面切换；日期：2026-11-04。
     bool RecordingActive() const;
-    // 用途：启用Chromium原生元素拾取覆盖层，使选取点击不进入网页业务；日期：2026-11-04。
+    // 用途：启用Chromium原生元素拾取覆盖层，使选取点击不进入网页业务；日期：2026-12-22。
     Json PickerStart();
-    // 用途：读取唯一主文档选中元素及稳定CSS候选，拒绝过期文档；日期：2026-11-04。
+    // 用途：读取唯一主文档选中元素及稳定CSS候选，拒绝过期文档；日期：2026-12-22。
     Json PickerRead();
     // 用途：退出原生拾取模式，不补发任何被拦截的点击；日期：2026-11-04。
     Json PickerStop();
@@ -153,14 +156,18 @@ class Browser
     void Connect(const std::string &discovery, bool controlled);
     // 用途：检查当前页面真实来源及文档版本；日期：2026-11-03。
     Json Document();
-    // 用途：拒绝过期/移除/跨文档引用并取得临时Runtime对象；日期：2026-11-03。
+    // 用途：拒绝过期/移除/跨文档引用并取得临时Runtime对象；日期：2026-12-22。
     std::string Resolve(const std::string &reference);
-    // 用途：读取控件类型、几何和可操作条件，不读取输入内容或页面正文；日期：2026-11-04。
+    // 用途：读取控件类型、几何和可操作条件，不读取输入内容或页面正文；日期：2026-12-22。
     Json InspectReference(const std::string &reference);
     // 用途：切换或导航前清理旧页面调试覆盖层，失效会话只清除本地记录；日期：2026-11-04。
     void HideHighlight();
-    // 用途：登记绑定loaderId的引用，不复用旧文档ID；日期：2026-11-03。
-    std::string Reference(int backend_node, const std::string &loader);
+    // 用途：登记绑定loaderId的引用，不复用旧文档ID；日期：2026-12-22。
+    std::string Reference(int backend_node, const std::string &loader, const Json &hosts = Json::array());
+    // 用途：复用固定脚本生成唯一定位路径、可见性和跨根命中信息；日期：2026-12-22。
+    Json DescribeElement(int backend, bool picker = false, int context = 0);
+    // 用途：创建绑定主框架的隔离上下文，使用浏览器原生的定位与命中方法；日期：2026-12-22。
+    int ElementContext(const Json &document);
     // 用途：校验页面来源，未获授重定向不允许继续动作；日期：2026-11-03。
     void CheckOrigin(const std::string &url) const;
 
@@ -168,7 +175,11 @@ class Browser
     {
         int backend_node;
         std::string loader;
+        std::string page;
+        Json hosts;
     };
+    // 用途：按值复制引用，文档变化清理引用表时不保留悬空地址；日期：2026-12-22。
+    NodeReference SavedReference(const std::string &reference) const;
     std::unique_ptr<BrowserDataPath> storage_path_;
     Handle job_;
     Handle process_;
@@ -237,5 +248,9 @@ class Browser
     int picker_node_ = 0;
     std::string picker_page_;
     std::string picker_loader_;
+    // 用途：等待一次真实的文件选择器打开事件，用于验证隐藏文件框与可见入口的关联；日期：2026-12-22。
+    bool chooser_armed_ = false;
+    int chooser_node_ = 0;
+    int chooser_events_ = 0;
 };
 } // namespace awb

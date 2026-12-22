@@ -42,7 +42,7 @@ async function call(method, params = {}, sessionId) {
 try {
     const {targetInfos} = await call("Target.getTargets");
     // 用途：严格选择本测试来源和固定路径的唯一页面；日期：2026-11-04。
-    const pages = targetInfos.filter(item => item.type === "page" && item.url === origin + "/recording");
+    const pages = targetInfos.filter(item => item.type === "page" && item.url === origin + (mode === "shadow" ? "/shadow.html" : "/recording"));
     if (pages.length !== 1) throw new Error("Gesture target is not unique");
     const {sessionId} = await call("Target.attachToTarget", {targetId: pages[0].targetId, flatten: true});
     if (mode === "composition") {
@@ -56,9 +56,12 @@ try {
         await call("Runtime.evaluate", {expression: "document.getElementById('password').focus()"}, sessionId);
         await call("Input.dispatchKeyEvent", {type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13}, sessionId);
         await call("Input.dispatchKeyEvent", {type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13}, sessionId);
-    } else if (mode === "picker") {
-        // 用途：只计算固定测试按钮的点击中心，不读取业务输入；日期：2026-11-04。
-        const result = await call("Runtime.evaluate", {expression: "(()=>{const r=document.getElementById('submit').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()", returnByValue: true}, sessionId);
+    } else if (mode === "picker" || mode === "shadow") {
+        const target = mode === "shadow"
+            ? "document.querySelector('#portal').shadowRoot.querySelector('xhs-publish-btn').shadowRoot.querySelector('#publish')"
+            : "document.getElementById('submit')";
+        // 用途：只计算固定测试按钮的点击中心，不读取业务输入；日期：2026-12-22。
+        const result = await call("Runtime.evaluate", {expression: "(()=>{const r=" + target + ".getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()", returnByValue: true}, sessionId);
         const point = result.result.value;
         await call("Input.dispatchMouseEvent", {type: "mouseMoved", ...point}, sessionId);
         await call("Input.dispatchMouseEvent", {type: "mousePressed", ...point, button: "left", clickCount: 1}, sessionId);

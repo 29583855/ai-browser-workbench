@@ -28,7 +28,7 @@ template <typename Function> static void Expect(const std::string &code, Functio
     }
     throw std::runtime_error("Missing expected rejection: " + code);
 }
-// 用途：验证中文、命令行、租约竞争/撤销、路径、免费政策和真实持久索引；日期：2026-11-05。
+// 用途：验证中文、命令行、租约竞争/撤销、路径、免费政策和真实持久索引；日期：2026-12-22。
 int main()
 {
     try
@@ -122,6 +122,29 @@ int main()
             Expect("ROOT_IN_USE", [&] { awb::Service second(root); });
             // 用途：拒绝未登记参数，避免静默忽略；日期：2026-11-03。
             Expect("INVALID_ARGUMENTS", [&] { service.Execute("profile_list", {{"ignored", true}}); });
+            const awb::Json scoped{{"profileId", "missing"},
+                                   {"lease", {{"owner", "test"}, {"token", "test"}, {"generation", 1}}}};
+            // 用途：过深宿主链应在访问浏览器之前拒绝；日期：2026-12-22。
+            Expect("INVALID_ARGUMENTS",
+                   [&]
+                   {
+                       auto invalid = scoped;
+                       invalid["selector"] = "button";
+                       invalid["shadowHostPath"] = awb::Json(9, "x-panel");
+                       service.Execute("page_locate", invalid);
+                   });
+            // 用途：错误的后置条件不能被静默忽略或触发点击；日期：2026-12-22。
+            Expect("INVALID_ARGUMENTS",
+                   [&]
+                   {
+                       auto invalid = scoped;
+                       invalid["ref"] = "test";
+                       invalid["postcondition"] = {{"selector", "#done"},
+                                                   {"expected", "published"},
+                                                   {"timeoutMs", 100},
+                                                   {"retry", true}};
+                       service.Execute("page_click", invalid);
+                   });
             // 用途：未实现接口明确拒绝；日期：2026-11-03。
             Expect("UNSUPPORTED_COMMAND", [&] { service.Execute("purchase", awb::Json::object()); });
             // 用途：核对本地后台免费档、并发和付费占位报价契约；日期：2026-11-05。

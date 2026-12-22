@@ -576,6 +576,14 @@ void Browser::RecordEvent(const Json &message)
     if (picker_active_ && message.value("sessionId", "") == session_ &&
         message.value("method", "") == "Overlay.inspectNodeRequested")
         picker_node_ = message.at("params").value("backendNodeId", 0);
+    // 用途：只在显式等待时记录文件选择器打开事件及其真实文件框，用于验证关联；日期：2026-12-22。
+    if (chooser_armed_ && (session_.empty() || message.value("sessionId", "") == session_) &&
+        message.value("method", "") == "Page.fileChooserOpened")
+    {
+        ++chooser_events_;
+        chooser_node_ = message.at("params").value("backendNodeId", 0);
+        return;
+    }
     RecordRecording(message);
     RecordDiagnostic(message);
     const auto method = message.value("method", "");
@@ -935,113 +943,380 @@ Json Browser::Navigate(const std::string &url)
     }
     throw Error("NAVIGATION_TIMEOUT", "Document did not become ready", true);
 }
-// 用途：创建不可跨文档重用的元素引用；日期：2026-11-03。
-std::string Browser::Reference(int backend_node, const std::string &loader)
+// 用途：登记节点、页面、文档代次和开放根作用域；日期：2026-12-22。
+std::string Browser::Reference(int backend_node, const std::string &loader, const Json &hosts)
 {
     if (references_.size() >= 2048)
         throw Error("REFERENCE_BUDGET_EXCEEDED", "Navigate or refresh snapshot to replace old references");
     const std::string id = "e" + reference_epoch_ + "-" + std::to_string(++ref_sequence_);
-    references_.emplace(id, NodeReference{backend_node, loader});
+    references_.emplace(id, NodeReference{backend_node, loader, active_page_, hosts});
     return id;
 }
-// 用途：取有界AX快照，节点引用绑定当前主文档；日期：2026-11-03。
+// 用途：汇合主框架语义与实际开放根，限制深度、数量、字节和读取时间；日期：2026-12-22。
 Json Browser::Snapshot()
 {
     const auto document = Document();
     const auto loader = document.value("loaderId", "");
     references_.clear();
     Json nodes = Json::array();
-    const auto response = Call("Accessibility.getFullAXTree", {{"depth", 12}, {"frameId", document["id"]}});
-    bool truncated = false;
+    const int context = ElementContext(document);
+    const auto response = Call("Accessibility.getFullAXTree", {{"depth", 48}, {"frameId", document["id"]}});
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    std::set<std::string> ids, reasons;
+    // 不对浏览器自身生成的输入框内部节点运行页面脚本，也不采集输入值派生的文本。
+    std::set<std::string> privateNodes;
     for (const auto &node : response.at("nodes"))
     {
-        if (node.value("ignored", false) || !node.contains("backendDOMNodeId"))
-            continue;
-        if (nodes.size() >= 500)
+        ids.insert(node.at("nodeId"));
+        const auto role = node.value("role", Json::object()).value("value", "");
+        if (role == "textbox" || role == "searchbox" || role == "combobox" || role == "spinbutton" ||
+            role == "slider" || role == "listbox")
+            for (const auto &child : node.value("childIds", Json::array()))
+                privateNodes.insert(child);
+    }
+    size_t bytes = 0, visited = 0, unsupported = 0;
+    for (const auto &node : response.at("nodes"))
+    {
+        if (nodes.size() >= 500 || ++visited > 2500 || std::chrono::steady_clock::now() >= deadline)
         {
-            truncated = true;
+            reasons.insert(nodes.size() >= 500 ? "nodes" : visited > 2500 ? "scan" : "time");
             break;
         }
+        for (const auto &child : node.value("childIds", Json::array()))
+            if (!ids.count(child))
+                reasons.insert("depth");
+        if (privateNodes.count(node.at("nodeId")))
+        {
+            for (const auto &child : node.value("childIds", Json::array()))
+                privateNodes.insert(child);
+            continue;
+        }
+        if (!node.contains("backendDOMNodeId"))
+            continue;
+        const int backend = node.at("backendDOMNodeId");
         const auto role = node.value("role", Json::object()).value("value", "");
         const auto name = node.value("name", Json::object()).value("value", "");
-        nodes.push_back({{"ref", Reference(node["backendDOMNodeId"].get<int>(), loader)},
-                         {"role", role},
-                         {"name", name},
-                         {"scope", "main-frame"}});
+        Json facts;
+        try
+        {
+            // 日期等原生控件的匿名子节点不能交给页面脚本，忽略的中间节点也要传递排除标记。
+            const auto description =
+                Call("DOM.describeNode", {{"backendNodeId", backend}, {"depth", 0}}).at("node");
+            bool closed = false;
+            for (const auto &shadow : description.value("shadowRoots", Json::array()))
+            {
+                const auto type = shadow.value("shadowRootType", "");
+                // 日期 2026-12-22：仅排除用户代理根内部节点，closed 根内部节点交由只读检查处理。
+                if (type == "user-agent")
+                    for (const auto &child : node.value("childIds", Json::array()))
+                        privateNodes.insert(child);
+                closed = closed || type == "closed";
+            }
+            if (closed)
+            {
+                ++unsupported;
+                continue;
+            }
+            if (node.value("ignored", false))
+                continue;
+            if (name.size() > 4096)
+            {
+                reasons.insert("name");
+                continue;
+            }
+            facts = DescribeElement(backend, false, context);
+        }
+        catch (const Error &error)
+        {
+            if (error.code == "SHADOW_SCOPE_UNSUPPORTED")
+            {
+                ++unsupported;
+                continue;
+            }
+            if (error.code != "STALE_ELEMENT_REFERENCE" && error.code != "CDP_COMMAND_FAILED")
+                throw;
+            for (const auto &child : node.value("childIds", Json::array()))
+                privateNodes.insert(child);
+            reasons.insert("changed");
+            continue;
+        }
+        Json entry{{"role", role},
+                   {"name", name},
+                   {"scope", facts.at("scope")},
+                   {"shadowHostPath", facts.at("shadowHostPath")},
+                   {"visible", facts.at("visible")},
+                   {"enabled", facts.at("enabled")},
+                   {"clickReady", facts.at("clickReady")},
+                   {"receivesPointerEvents", facts.at("receivesPointerEvents")}};
+        if (!facts.at("candidates").empty())
+            entry["selector"] = facts.at("candidates").front();
+        bytes += entry.dump().size() + 96;
+        if (bytes > 768 * 1024)
+        {
+            reasons.insert("bytes");
+            break;
+        }
+        entry["ref"] = Reference(backend, loader, facts.at("shadowHostPath"));
+        nodes.push_back(std::move(entry));
+    }
+    const auto current = Document();
+    if (current.value("loaderId", "") != loader || current.at("id") != document.at("id"))
+    {
+        references_.clear();
+        throw Error("STALE_ELEMENT_REFERENCE", "Document changed during snapshot");
     }
     return {{"url", document["url"]},
             {"loaderId", loader},
             {"nodes", nodes},
-            {"truncated", truncated},
+            {"unsupportedNodes", unsupported},
+            {"truncated", !reasons.empty()},
+            {"truncationReasons", reasons},
             {"frameScope", "main-frame-only"}};
 }
-// 用途：按契约的Unicode码点限制唯一CSS定位，不用UTF-8字节数误拒中文；日期：2026-11-04。
-Json Browser::Locate(const std::string &selector)
+// 用途：使用隔离上下文执行固定脚本，避免页面改写选择器或命中方法；日期：2026-12-22。
+int Browser::ElementContext(const Json &document)
 {
-    if (selector.empty() || UnicodeLength(selector) > 2048)
-        throw Error("LOCATOR_INVALID", "CSS selector must contain 1..2048 Unicode code points");
-    const auto document = Document();
-    const auto root = Call("DOM.getDocument", {{"depth", 0}}).at("root").at("nodeId");
-    const auto nodes = Call("DOM.querySelectorAll", {{"nodeId", root}, {"selector", selector}}).at("nodeIds");
-    if (nodes.empty())
-        throw Error("ELEMENT_NOT_FOUND", "No matching element");
-    if (nodes.size() != 1)
-        throw Error("LOCATOR_AMBIGUOUS", "Selector must match exactly one element");
-    const auto node = Call("DOM.describeNode", {{"nodeId", nodes[0]}}).at("node");
-    return {{"ref", Reference(node.at("backendNodeId").get<int>(), document.value("loaderId", ""))},
-            {"nodeName", node["nodeName"]}};
+    return Call("Page.createIsolatedWorld",
+                {{"frameId", document.at("id")}, {"worldName", "awb-elements-v1"}})
+        .at("executionContextId")
+        .get<int>();
 }
-// 用途：将文档/节点一致性验证后的引用解析成短期Runtime对象；日期：2026-11-03。
-std::string Browser::Resolve(const std::string &reference)
+// 用途：检查当前页面引用并复制数据，避免导航事件清空映射后继续解引用；日期：2026-12-22。
+Browser::NodeReference Browser::SavedReference(const std::string &reference) const
 {
     const auto found = references_.find(reference);
-    if (found == references_.end())
+    if (found == references_.end() || active_page_ != found->second.page)
         throw Error("STALE_ELEMENT_REFERENCE", "Unknown or replaced element reference");
-    if (Document().value("loaderId", "") != found->second.loader)
-        throw Error("STALE_ELEMENT_REFERENCE", "Element belongs to an earlier document");
-    const auto object = Call("DOM.resolveNode", {{"backendNodeId", found->second.backend_node}}).at("object");
-    if (!object.contains("objectId"))
-        throw Error("STALE_ELEMENT_REFERENCE", "Element was removed");
-    return object.at("objectId").get<std::string>();
+    return found->second;
 }
-// 用途：读取可操作性事实而不读取字段值、文本、属性全集或执行网页业务；日期：2026-11-04。
-Json Browser::InspectReference(const std::string &reference)
+// 用途：在每一层唯一匹配后才进入开放根，选择器均按数据参数传入；日期：2026-12-22。
+Json Browser::Locate(const std::string &selector, const Json &hosts)
 {
-    const auto object = Resolve(reference);
-    const auto result =
-        Call("Runtime.callFunctionOn",
-             {{"objectId", object}, {"returnByValue", true}, {"functionDeclaration", R"JS(function(){
-    if(!this.isConnected) return {detached:true};
-    const r=this.getBoundingClientRect();
-    let visible=r.width>0&&r.height>0;
-    for(let n=this;n instanceof Element;n=n.parentElement){
-        const s=getComputedStyle(n);
-        if(s.display==='none'||s.visibility!=='visible'||Number(s.opacity)===0) visible=false;
-    }
-    const x=r.x+r.width/2,y=r.y+r.height/2;
-    const inViewport=x>=0&&y>=0&&x<innerWidth&&y<innerHeight;
-    const hit=inViewport?document.elementFromPoint(x,y):null;
-    const receivesPointerEvents=!!hit&&(hit===this||this.contains(hit));
-    const enabled=!this.matches(':disabled')&&this.getAttribute('aria-disabled')!=='true'&&!this.closest('[inert]');
-    const inputType=this instanceof HTMLInputElement?this.type:'';
-    const editable=this.matches('[contenteditable]:not([contenteditable="false"])');
-    const fillSupported=editable||this instanceof HTMLTextAreaElement||(this instanceof HTMLInputElement&&
-        !['hidden','file','checkbox','radio','button','submit','reset','image'].includes(inputType));
-    const selectable=this instanceof HTMLSelectElement;
-    const readOnly=!!this.readOnly||this.getAttribute('aria-readonly')==='true';
-    return {tagName:this.tagName,inputType,visible,enabled,readOnly,fillSupported,selectable,
-        multiple:selectable&&this.multiple,optionCount:selectable?this.options.length:0,
-        inViewport,receivesPointerEvents,requiresScroll:!inViewport,
-        clickReady:visible&&enabled&&inViewport&&receivesPointerEvents,
-        fillReady:visible&&enabled&&fillSupported&&!readOnly,selectReady:visible&&enabled&&selectable,
-        geometry:{x:r.x,y:r.y,width:r.width,height:r.height,centerX:x,centerY:y}};
-})JS"}});
+    if (selector.empty() || UnicodeLength(selector) > 2048 || !hosts.is_array() || hosts.size() > 8)
+        throw Error("LOCATOR_INVALID", "Invalid selector or shadow depth");
+    for (const auto &host : hosts)
+        if (!host.is_string() || host == "" || UnicodeLength(host.get<std::string>()) > 2048)
+            throw Error("LOCATOR_INVALID", "Invalid shadow host selector");
+    const auto document = Document();
+    const auto root = Call("DOM.getDocument", {{"depth", 0}}).at("root").at("nodeId");
+    const auto object =
+        Call("DOM.resolveNode", {{"nodeId", root}, {"executionContextId", ElementContext(document)}})
+            .at("object")
+            .at("objectId");
+    const auto result = Call("Runtime.callFunctionOn",
+                             {{"objectId", object},
+                              {"arguments", Json::array({{{"value", hosts}}, {{"value", selector}}})},
+                              {"functionDeclaration", R"JS(function(hosts, selector) {
+            let root = this;
+            for (let i = 0; i <= hosts.length; ++i) {
+                let nodes;
+                try { nodes = root.querySelectorAll(i === hosts.length ? selector : hosts[i]); }
+                catch { return 'LOCATOR_INVALID'; }
+                if (!nodes.length) return 'ELEMENT_NOT_FOUND';
+                if (nodes.length !== 1) return 'LOCATOR_AMBIGUOUS';
+                if (i === hosts.length) return nodes[0];
+                root = nodes[0].shadowRoot;
+                if (!root || root.mode !== 'open') return 'SHADOW_SCOPE_UNSUPPORTED';
+            }
+        })JS"}});
     Call("Runtime.releaseObject", {{"objectId", object}});
+    const auto &matched = result.at("result");
+    if (result.contains("exceptionDetails"))
+        throw Error("LOCATOR_INVALID", "Unable to query selector");
+    if (!matched.contains("objectId"))
+        throw Error(matched.value("value", "LOCATOR_INVALID"),
+                    "Each CSS segment must identify exactly one element; hosts require open roots");
+    const auto node =
+        Call("DOM.describeNode", {{"objectId", matched.at("objectId")}, {"depth", 0}}).at("node");
+    Call("Runtime.releaseObject", {{"objectId", matched.at("objectId")}});
+    return {{"ref", Reference(node.at("backendNodeId").get<int>(), document.value("loaderId", ""), hosts)},
+            {"scope", hosts.empty() ? "main-frame" : "open-shadow"},
+            {"shadowHostPath", hosts},
+            {"nodeName", node["nodeName"]}};
+}
+// 用途：校验目标仍在原页面和开放根中，避免对重建后的同名节点误操作；日期：2026-12-22。
+std::string Browser::Resolve(const std::string &reference)
+{
+    const auto document = Document();
+    const auto saved = SavedReference(reference);
+    if (document.value("loaderId", "") != saved.loader)
+        throw Error("STALE_ELEMENT_REFERENCE", "Element document changed");
+    try
+    {
+        const auto object = Call("DOM.resolveNode", {{"backendNodeId", saved.backend_node},
+                                                     {"executionContextId", ElementContext(document)}})
+                                .at("object")
+                                .at("objectId");
+        const auto current =
+            Call("Runtime.callFunctionOn", {{"objectId", object},
+                                            {"returnByValue", true},
+                                            {"arguments", Json::array({{{"value", saved.hosts}}})},
+                                            {"functionDeclaration", R"JS(function(hosts){
+                if (!this.isConnected || window !== top) return false;
+                const roots = [];
+                let node = this.getRootNode();
+                while (node && node !== document) {
+                    if (!(node instanceof ShadowRoot) || roots.length >= 8) return false;
+                    roots.unshift(node);
+                    node = node.host ? node.host.getRootNode() : document;
+                }
+                if (roots.length !== hosts.length) return false;
+                let root = document;
+                for (let i = 0; i < hosts.length; ++i) {
+                    if (!hosts[i]) return false;
+                    const nodes = root.querySelectorAll(hosts[i]);
+                    if (nodes.length !== 1 || nodes[0] !== roots[i].host) return false;
+                    root = roots[i];
+                }
+                return this.getRootNode() === root;
+            })JS"}});
+        if (current.at("result").value("value", false))
+            return object.get<std::string>();
+        Call("Runtime.releaseObject", {{"objectId", object}});
+    }
+    catch (const Error &error)
+    {
+        if (error.code != "CDP_COMMAND_FAILED")
+            throw;
+    }
+    throw Error("STALE_ELEMENT_REFERENCE", "Element was removed or its scope changed");
+}
+// 用途：从实际节点反推各层唯一选择器，从外向内验证候选坐标命中；日期：2026-12-22。
+Json Browser::DescribeElement(int backend, bool picker, int context)
+{
+    if (!context)
+        context = ElementContext(Document());
+    Json object;
+    try
+    {
+        object = Call("DOM.resolveNode", {{"backendNodeId", backend}, {"executionContextId", context}})
+                     .at("object");
+    }
+    catch (const Error &error)
+    {
+        if (error.code != "CDP_COMMAND_FAILED")
+            throw;
+    }
+    if (!object.contains("objectId"))
+        throw Error("STALE_ELEMENT_REFERENCE", "Element removed before inspection");
+    const auto id = object.at("objectId");
+    const auto result = Call("Runtime.callFunctionOn", {{"objectId", id},
+                                                        {"returnByValue", true},
+                                                        {"arguments", Json::array({{{"value", picker}}})},
+                                                        {"functionDeclaration", R"JS(function(picker){
+    if (!this.isConnected) return {detached:true};
+    if (window !== top) return {unsupported:true};
+    const target = this instanceof Element ? this : this.parentElement;
+    if (!target || (picker && target !== this)) return {unsupported:true};
+    // 用途：生成只在当前根中唯一、且反查仍为该节点的候选；日期：2026-12-22。
+    function selectors(el) {
+        const root = el.getRootNode(), result = [], path = [];
+        // 用途：排除重复或超长的候选；日期：2026-12-22。
+        function add(css) {
+            if (css.length > 2048) return;
+            const nodes = root.querySelectorAll(css);
+            if (nodes.length === 1 && nodes[0] === el) result.push(css);
+        }
+        if (el.id && el.id.length <= 128) add('#' + CSS.escape(el.id));
+        const test = el.getAttribute('data-testid');
+        if (test && test.length <= 128) add('[data-testid=' + CSS.escape(test) + ']');
+        const tag = CSS.escape(el.localName);
+        if (el.shadowRoot) add(tag);
+        if (result.length && !picker) return result;
+        for (let n = el; n && path.length < 64; n = n.parentElement) {
+            let index = 1;
+            for (let p = n.previousElementSibling; p; p = p.previousElementSibling)
+                if (p.localName === n.localName) ++index;
+            path.unshift(CSS.escape(n.localName) + ':nth-of-type(' + index + ')');
+        }
+        add(path.join('>'));
+        return result;
+    }
+    const shadowHostPath = [], chain = [];
+    let closedScope = false;
+    let root = target.getRootNode();
+    while (root !== document) {
+        if (!(root instanceof ShadowRoot) || chain.length >= 8 ||
+            typeof root.elementFromPoint !== 'function') return {unsupported:true};
+        // 日期 2026-12-22：closed 根内部节点同样可取自身根与宿主，允许只读检查与验证点击。
+        if (root.mode !== 'open' && root.mode !== 'closed') return {unsupported:true};
+        if (root.mode === 'open' ? root.host.shadowRoot !== root : root.host.shadowRoot !== null)
+            return {unsupported:true};
+        const css = selectors(root.host)[0];
+        if (!css) return {unsupported:true};
+        closedScope = closedScope || root.mode === 'closed';
+        shadowHostPath.unshift(css);
+        chain.unshift(root);
+        root = root.host.getRootNode();
+    }
+    const r = target.getBoundingClientRect();
+    let visible = r.width > 0 && r.height > 0, enabled = !target.matches(':disabled');
+    const visited = new Set();
+    for (let n = target; n; n = n.assignedSlot || n.parentElement || n.getRootNode().host) {
+        if (visited.has(n)) return {unsupported:true};
+        visited.add(n);
+        const style = getComputedStyle(n);
+        if (style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) === 0) visible = false;
+        if (n.hasAttribute('inert') || n.getAttribute('aria-disabled') === 'true') enabled = false;
+    }
+    const left = Math.max(0,r.left), right = Math.min(innerWidth,r.right);
+    const topEdge = Math.max(0,r.top), bottom = Math.min(innerHeight,r.bottom);
+    const inViewport = left < right && topEdge < bottom;
+    let hitPoint = null;
+    const hostOnly = !!target.shadowRoot;
+    if (visible && inViewport && !hostOnly && target === this) {
+        for (const [fx,fy] of [[.5,.5],[.2,.5],[.8,.5],[.5,.2],[.5,.8],[.2,.2],[.8,.2],[.2,.8],[.8,.8]]) {
+            const x = left + (right-left)*fx, y = topEdge + (bottom-topEdge)*fy;
+            let hit = document.elementFromPoint(x,y);
+            for (const child of chain) {
+                if (hit !== child.host) { hit = null; break; }
+                hit = child.elementFromPoint(x,y);
+            }
+            if (!hit || !(hit === target || target.contains(hit))) continue;
+            const control = hit.closest('button,a,input,select,textarea,[role=button]');
+            if (control && control !== target && target.contains(control)) continue;
+            hitPoint = {x,y}; break;
+        }
+    }
+    const receivesPointerEvents = !!hitPoint;
+    const inputType = target instanceof HTMLInputElement ? target.type : '';
+    const editable = target.matches('[contenteditable]:not([contenteditable="false"])');
+    const fillSupported = editable || target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement &&
+        !['hidden','file','checkbox','radio','button','submit','reset','image'].includes(inputType));
+    const selectable = target instanceof HTMLSelectElement;
+    const readOnly = !!target.readOnly || target.getAttribute('aria-readonly') === 'true';
+    return {tagName:target.tagName,inputType,visible,enabled,readOnly,fillSupported,selectable,hostOnly,hitPoint,
+        candidates:target === this ? selectors(target) : [],shadowHostPath,
+        scope:closedScope?'closed-shadow':(chain.length?'open-shadow':'main-frame'),
+        multiple:selectable && target.multiple,optionCount:selectable ? target.options.length : 0,
+        inViewport,receivesPointerEvents,requiresScroll:!inViewport,
+        clickReady:visible && enabled && inViewport && receivesPointerEvents,
+        fillReady:visible && enabled && fillSupported && !readOnly,selectReady:visible && enabled && selectable,
+        geometry:{x:r.x,y:r.y,width:r.width,height:r.height,centerX:r.x+r.width/2,centerY:r.y+r.height/2}};
+})JS"}});
+    Call("Runtime.releaseObject", {{"objectId", id}});
     if (result.contains("exceptionDetails") || !result.at("result").contains("value"))
         throw Error("ELEMENT_INSPECTION_FAILED", "Could not inspect the current element");
     auto facts = result.at("result").at("value");
     if (facts.value("detached", false))
         throw Error("STALE_ELEMENT_REFERENCE", "Element was removed");
+    if (facts.value("unsupported", false))
+        throw Error("SHADOW_SCOPE_UNSUPPORTED",
+                    "Only main document and open roots up to depth 8 are supported");
+    return facts;
+}
+// 用途：将只读命中信息绑定已验证引用；日期：2026-12-22。
+Json Browser::InspectReference(const std::string &reference)
+{
+    const auto object = Resolve(reference);
+    Call("Runtime.releaseObject", {{"objectId", object}});
+    const auto backend = SavedReference(reference).backend_node;
+    auto facts = DescribeElement(backend);
+    const auto node = Call("DOM.describeNode", {{"backendNodeId", backend}, {"depth", 0}}).at("node");
+    for (const auto &shadow : node.value("shadowRoots", Json::array()))
+        if (shadow.value("shadowRootType", "") == "closed")
+            throw Error("SHADOW_SCOPE_UNSUPPORTED",
+                        "Closed shadow host is not itself clickable; snapshot its inner nodes and click that ref");
     facts["ref"] = reference;
     facts["pageId"] = active_page_;
     facts["frameScope"] = "main-frame-only";
@@ -1075,10 +1350,10 @@ Json Browser::ClearHighlight()
     HideHighlight();
     return {{"cleared", true}, {"pageId", active_page_}};
 }
-// 用途：唯一定位、生成不含输入值的动作草稿，并可显示原生DevTools高亮；日期：2026-11-04。
-Json Browser::Inspect(const std::string &selector, bool highlight)
+// 用途：唯一定位、生成不含输入值的动作草稿，并可显示原生DevTools高亮；日期：2026-12-22。
+Json Browser::Inspect(const std::string &selector, bool highlight, const Json &hosts)
 {
-    const auto located = Locate(selector);
+    const auto located = Locate(selector, hosts);
     const auto reference = located.at("ref").get<std::string>();
     auto facts = InspectReference(reference);
     facts["highlighted"] = false;
@@ -1089,7 +1364,7 @@ Json Browser::Inspect(const std::string &selector, bool highlight)
         {
             Call("Overlay.enable");
             Call("Overlay.highlightNode",
-                 {{"backendNodeId", references_.at(reference).backend_node},
+                 {{"backendNodeId", SavedReference(reference).backend_node},
                   {"highlightConfig",
                    {{"showInfo", false},
                     {"contentColor", {{"r", 40}, {"g", 140}, {"b", 255}, {"a", 0.2}}},
@@ -1117,7 +1392,7 @@ Json Browser::Inspect(const std::string &selector, bool highlight)
     facts["executed"] = false;
     return facts;
 }
-// 用途：预览操作当前条件及阻断原因，不滚动、不聚焦、不填写或点击；日期：2026-11-04。
+// 用途：预览操作当前条件及阻断原因，不滚动、不聚焦、不填写或点击；日期：2026-12-22。
 Json Browser::Preview(const std::string &reference, const std::string &action)
 {
     if (action != "click" && action != "fill" && action != "select")
@@ -1130,7 +1405,9 @@ Json Browser::Preview(const std::string &reference, const std::string &action)
         blocked.push_back("disabled-or-inert");
     if (action == "click")
     {
-        if (!facts.at("inViewport").get<bool>())
+        if (facts.value("hostOnly", false))
+            blocked.push_back("choose-shadow-child");
+        else if (!facts.at("inViewport").get<bool>())
             blocked.push_back("requires-scroll");
         else if (!facts.at("receivesPointerEvents").get<bool>())
             blocked.push_back("covered-or-pointer-events");
@@ -1143,6 +1420,9 @@ Json Browser::Preview(const std::string &reference, const std::string &action)
     return {{"ref", reference},
             {"pageId", active_page_},
             {"action", action},
+            {"scope", facts.at("scope")},
+            {"shadowHostPath", facts.at("shadowHostPath")},
+            {"hitPoint", facts.at("hitPoint")},
             {"readyNow", blocked.empty()},
             {"blockedBy", blocked},
             {"executed", false},
@@ -1265,32 +1545,53 @@ Json Browser::Fill(const std::string &reference, const std::string &value)
             {"ref", reference},
             {"businessOutcome", "not-asserted"}};
 }
-// 用途：根据真实盒模型派发鼠标输入，拒绝隐藏或被覆盖的元素；日期：2026-11-03。
-Json Browser::Click(const std::string &reference)
+// 用途：校验业务前态、滚动后复查落点，仅派发一次并只读确认结果；日期：2026-12-22。
+Json Browser::Click(const std::string &reference, const Json &postcondition, bool workflow)
 {
     HideHighlight();
-    const auto object = Resolve(reference);
-    const auto ready =
-        Call("Runtime.callFunctionOn",
-             {{"objectId", object},
-              {"returnByValue", true},
-              {"functionDeclaration",
-               "function(){if(!this.isConnected||this.matches(':disabled'))return false;"
-               "this.scrollIntoView({block:'center',inline:'center'});const r=this.getBoundingClientRect();"
-               "const e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);"
-               "return r.width>0&&r.height>0&&(e===this||this.contains(e));}"}});
-    if (!ready.at("result").value("value", false))
+    const auto hosts = postcondition.value("shadowHostPath", Json::array());
+    const bool strict = !workflow || postcondition.value("requireChange", false) ||
+                        postcondition.contains("shadowHostPath") ||
+                        (references_.count(reference) && !SavedReference(reference).hosts.empty());
+    if (!postcondition.empty() && strict)
     {
-        Call("Runtime.releaseObject", {{"objectId", object}});
-        throw Error("ELEMENT_NOT_ACTIONABLE", "Element is hidden, covered, disabled or detached");
+        try
+        {
+            const auto prior = Locate(postcondition.at("selector"), hosts).at("ref").get<std::string>();
+            const bool already = Text(prior).at("text") == postcondition.at("expected") &&
+                                 InspectReference(prior).value("visible", false);
+            references_.erase(prior);
+            if (already)
+                throw Error("POSTCONDITION_ALREADY_MET",
+                            "Result already visible; reconcile instead of clicking again");
+        }
+        catch (const Error &error)
+        {
+            if (error.code != "ELEMENT_NOT_FOUND")
+                throw;
+        }
     }
+    const auto object = Resolve(reference);
+    const auto ready = Call(
+        "Runtime.callFunctionOn",
+        {{"objectId", object},
+         {"returnByValue", true},
+         {"functionDeclaration",
+          "function(){if(!this.isConnected||!(this instanceof Element))return "
+          "false;this.scrollIntoView({block:'center',inline:'center',behavior:'instant'});return true;}"}});
     Call("Runtime.releaseObject", {{"objectId", object}});
+    if (!ready.at("result").value("value", false))
+        throw Error("ELEMENT_NOT_ACTIONABLE", "Select a connected element");
     const auto facts = InspectReference(reference);
     if (!facts.at("clickReady").get<bool>())
-        throw Error("ELEMENT_NOT_ACTIONABLE", "Element is hidden, covered, disabled or detached");
-    const double x = facts.at("geometry").at("centerX");
-    const double y = facts.at("geometry").at("centerY");
+        throw Error("ELEMENT_NOT_ACTIONABLE", facts.value("hostOnly", false)
+                                                  ? "Select an inner element instead of the shadow host"
+                                                  : "Element is hidden, covered, disabled or detached");
+    const double x = facts.at("hitPoint").at("x"), y = facts.at("hitPoint").at("y");
     Call("Input.dispatchMouseEvent", {{"type", "mouseMoved"}, {"x", x}, {"y", y}});
+    const auto verified = InspectReference(reference);
+    if (!verified.value("clickReady", false) || verified.at("hitPoint") != facts.at("hitPoint"))
+        throw Error("ELEMENT_NOT_ACTIONABLE", "Hit changed after mouse movement");
     bool pressed = false;
     try
     {
@@ -1307,7 +1608,28 @@ Json Browser::Click(const std::string &reference)
                         "Mouse input may have reached the page; reconcile before retry", true);
         throw;
     }
-    return {{"dispatched", true}, {"businessOutcome", "not-asserted"}, {"ref", reference}};
+    if (!postcondition.empty())
+    {
+        try
+        {
+            WaitText(postcondition.at("selector"), postcondition.at("expected"),
+                     postcondition.at("timeoutMs"), hosts, strict);
+        }
+        catch (const std::exception &)
+        {
+            throw Error(workflow ? "WORKFLOW_POSTCONDITION_UNCONFIRMED" : "ACTION_OUTCOME_UNKNOWN",
+                        "Click dispatched but visible result not confirmed; reconcile without replay", true);
+        }
+    }
+    return {{"dispatched", true},
+            {"businessOutcome", postcondition.empty() ? "not-asserted" : "confirmed"},
+            {"ref", reference},
+            {"pageId", facts.at("pageId")},
+            {"scope", facts.at("scope")},
+            {"shadowHostPath", facts.at("shadowHostPath")},
+            {"tagName", facts.at("tagName")},
+            {"hitVerified", true},
+            {"hitPoint", facts.at("hitPoint")}};
 }
 // 用途：读取元素文本，不读取输入口令或任意页面脚本；日期：2026-11-03。
 Json Browser::Text(const std::string &reference)
@@ -1324,8 +1646,9 @@ Json Browser::Text(const std::string &reference)
         throw Error("STALE_ELEMENT_REFERENCE", "Element was removed");
     return {{"text", result.at("result").value("value", "")}, {"ref", reference}};
 }
-// 用途：等待业务结果文本，重试只读观察而非点击提交；日期：2026-11-03。
-Json Browser::WaitText(const std::string &selector, const std::string &expected, int timeout_ms)
+// 用途：等待业务结果文本，重试只读观察而非点击提交；日期：2026-12-22。
+Json Browser::WaitText(const std::string &selector, const std::string &expected, int timeout_ms,
+                       const Json &hosts, bool visible)
 {
     if (timeout_ms < 1 || timeout_ms > 10000)
         throw Error("INVALID_TIMEOUT", "Wait timeout must be 1..10000 ms");
@@ -1334,10 +1657,12 @@ Json Browser::WaitText(const std::string &selector, const std::string &expected,
     {
         try
         {
-            const auto ref = Locate(selector).at("ref").get<std::string>();
+            const auto ref = Locate(selector, hosts).at("ref").get<std::string>();
             const auto actual = Text(ref).at("text").get<std::string>();
+            const bool matched =
+                actual == expected && (!visible || InspectReference(ref).value("visible", false));
             references_.erase(ref);
-            if (actual == expected)
+            if (matched)
                 return {{"matched", true}, {"text", actual}};
         }
         catch (const Error &error)
@@ -1373,8 +1698,8 @@ Json Browser::FillSecret(const std::string &reference, const std::string &value,
     sensitive_capture_blocked_ = true;
     return Fill(reference, value);
 }
-// 用途：将受控本地文件绑定到唯一文件输入控件，返回文件元数据而不读取文件正文；日期：2026-11-05。
-Json Browser::Upload(const std::string &reference, const std::wstring &input)
+// 用途：将受控本地文件绑定到唯一文件输入控件，返回文件元数据而不读取文件正文；日期：2026-12-22。
+Json Browser::Upload(const std::string &reference, const std::wstring &input, const std::string &label)
 {
     const auto path = SafeAbsolute(input);
     const auto attributes = GetFileAttributesW((L"\\\\?\\" + path).c_str());
@@ -1389,17 +1714,145 @@ Json Browser::Upload(const std::string &reference, const std::wstring &input)
         !GetFileSizeEx(file.get(), &size) || info.nNumberOfLinks != 1 || size.QuadPart < 0 ||
         size.QuadPart > 100LL * 1024 * 1024)
         throw Error("UPLOAD_FILE_INVALID", "Upload file is unavailable or exceeds 100 MiB");
-    const auto node = references_.find(reference);
-    if (node == references_.end())
-        throw Error("STALE_ELEMENT_REFERENCE", "Unknown or replaced element reference");
     HideHighlight();
     const auto facts = InspectReference(reference);
-    if (!facts.value("visible", false) || !facts.value("enabled", false) ||
-        facts.value("inputType", "") != "file")
-        throw Error("ELEMENT_NOT_FILE_INPUT", "Upload requires a visible enabled file input");
-    Call("DOM.setFileInputFiles",
-         {{"files", Json::array({Utf8(path)})}, {"backendNodeId", node->second.backend_node}});
+    if (!facts.value("enabled", false) || facts.value("inputType", "") != "file" ||
+        (!facts.value("visible", false) && label.empty()))
+        throw Error("ELEMENT_NOT_FILE_INPUT",
+                    "Hidden file input requires one associated visible label or trigger");
+    if (!label.empty())
+    {
+        const auto labelRef = Locate(label, SavedReference(reference).hosts).at("ref").get<std::string>();
+        const auto labelFacts = InspectReference(labelRef);
+        const bool nativeLabel = labelFacts.value("tagName", "") == "LABEL";
+        if (!labelFacts.value("visible", false) || !labelFacts.value("enabled", false) ||
+            (!nativeLabel && !labelFacts.value("clickReady", false)))
+        {
+            references_.erase(labelRef);
+            throw Error("UPLOAD_ASSOCIATION_INVALID",
+                        "Expected an enabled visible label or clickable trigger in the same root");
+        }
+        if (nativeLabel)
+        {
+            references_.erase(labelRef);
+            const auto object = Resolve(reference);
+            const auto linked = Call("Runtime.callFunctionOn", {{"objectId", object},
+                                                                {"arguments", Json::array({{{"value", label}}})},
+                                                                {"returnByValue", true},
+                                                                {"functionDeclaration", R"JS(function(css){
+                const labels = this.getRootNode().querySelectorAll(css);
+                return labels.length === 1 && this.labels.length === 1 && this.labels[0] === labels[0] &&
+                    labels[0].control === this && this.type === 'file' && !this.matches(':disabled');
+            })JS"}});
+            Call("Runtime.releaseObject", {{"objectId", object}});
+            if (!linked.at("result").value("value", false))
+                throw Error("UPLOAD_ASSOCIATION_INVALID",
+                            "Label must be uniquely associated with this file input");
+        }
+        else
+        {
+            // 用途：无原生标签时，以浏览器实际打开的选择器事件确认入口与文件框的关联；日期：2026-12-22。
+            chooser_events_ = 0;
+            chooser_node_ = 0;
+            Call("Page.setInterceptFileChooserDialog", {{"enabled", true}});
+            chooser_armed_ = true;
+            try
+            {
+                Click(labelRef, Json::object(), true);
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+                while (chooser_events_ == 0 && std::chrono::steady_clock::now() < deadline)
+                {
+                    try
+                    {
+                        Call("Page.getFrameTree");
+                    }
+                    catch (const Error &error)
+                    {
+                        if (error.code != "CDP_COMMAND_FAILED")
+                            throw;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                }
+            }
+            catch (const std::exception &)
+            {
+                chooser_armed_ = false;
+                try
+                {
+                    Call("Page.setInterceptFileChooserDialog", {{"enabled", false}});
+                }
+                catch (const std::exception &)
+                {
+                }
+                references_.erase(labelRef);
+                throw;
+            }
+            const bool opened = chooser_events_ > 0;
+            const bool matched = chooser_node_ != 0 && chooser_node_ == SavedReference(reference).backend_node;
+            chooser_armed_ = false;
+            try
+            {
+                Call("Page.setInterceptFileChooserDialog", {{"enabled", false}});
+            }
+            catch (const Error &error)
+            {
+                if (error.code != "CDP_COMMAND_FAILED")
+                    throw;
+            }
+            references_.erase(labelRef);
+            if (!opened)
+                throw Error("UPLOAD_ASSOCIATION_INVALID",
+                            "Trigger did not open a file chooser; no file was bound");
+            if (!matched)
+                throw Error("UPLOAD_ASSOCIATION_INVALID",
+                            "Trigger opened a different file input; no file was bound");
+        }
+    }
+    const auto name = Utf8(path.substr(path.find_last_of(L'\\') + 1));
+    const int backend = SavedReference(reference).backend_node;
+    const auto reference_loader = SavedReference(reference).loader;
+    Call("DOM.setFileInputFiles", {{"files", Json::array({Utf8(path)})}, {"backendNodeId", backend}});
+    bool retained = false;
+    std::string unknown_code;
+    try
+    {
+        const auto object = Resolve(reference);
+        const auto checked =
+            Call("Runtime.callFunctionOn",
+                 {{"objectId", object},
+                  {"returnByValue", true},
+                  {"arguments", Json::array({{{"value", name}}, {{"value", size.QuadPart}}})},
+                  {"functionDeclaration", "function(name,size){return this.files.length===1 && "
+                                          "this.files[0].name===name && this.files[0].size===size;}"}});
+        Call("Runtime.releaseObject", {{"objectId", object}});
+        retained = checked.at("result").value("value", false);
+        if (!retained)
+            unknown_code = "UPLOAD_NOT_RETAINED";
+    }
+    catch (const Error &error)
+    {
+        // 用途：同一文档内旧文件框消失，说明页面已接收并重建控件，据实返回未本地复核；日期：2026-12-22。
+        if (error.code == "STALE_ELEMENT_REFERENCE" &&
+            Document().value("loaderId", "") == reference_loader)
+            return {{"uploaded", true},
+                    {"fileBindingVerified", false},
+                    {"inputReplacedAfterSet", true},
+                    {"scope", facts.at("scope")},
+                    {"ref", reference},
+                    {"fileName", name},
+                    {"sizeBytes", size.QuadPart},
+                    {"businessOutcome", "not-asserted"}};
+        unknown_code = error.code;
+    }
+    if (!retained)
+        throw Error("ACTION_OUTCOME_UNKNOWN",
+                    "File binding sent but not " +
+                        std::string(unknown_code == "UPLOAD_NOT_RETAINED" ? "retained" : "verified") +
+                        " (" + unknown_code + "); reconcile first",
+                    true);
     return {{"uploaded", true},
+            {"fileBindingVerified", true},
+            {"scope", facts.at("scope")},
             {"ref", reference},
             {"fileName", Utf8(path.substr(path.find_last_of(L'\\') + 1))},
             {"sizeBytes", size.QuadPart},

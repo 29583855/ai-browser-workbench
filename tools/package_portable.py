@@ -50,7 +50,7 @@ def write_json(path, value):
     path.write_bytes((json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
-# 用途：固定输入源码及运行时，在全新目录组装Release便携包并压缩；日期：2026-11-04。
+# 用途：固定输入源码及运行时，在全新目录组装Release便携包并压缩；日期：2026-12-22。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--vs-root", type=Path, required=True)
@@ -120,7 +120,7 @@ def main():
     for name in ["AIBrowserWorkbench.sln", "Build-VS2019.cmd", "CMakeLists.txt", "README.md", "NOTICE.md", ".clang-format", ".gitattributes", ".gitignore"]:
         shutil.copyfile(root / name, source_root / name)
     (output / "文档入口.md").write_bytes((
-        "# AI 浏览器工作台交付文档\n\n日期：2026-11-06。版本：" + version[1] + "。Windows x64 Release便携开发测试包。\n\n"
+        "# AI 浏览器工作台交付文档\n\n日期：" + datetime.now().date().isoformat() + "。版本：" + version[1] + "。Windows x64 Release便携开发测试包。\n\n"
         "## 快速开始\n\n"
         "1. 首次运行先双击 `Self-Test.cmd`，确认自检通过。\n"
         "2. 双击 `Start-Workbench.cmd` 启动桌面；浏览器、VC运行库及数据目录请保持在本目录结构内。\n"
@@ -129,6 +129,9 @@ def main():
         "## 当前版本说明\n\n"
         "本包用于Windows x64开发测试，不是完整商业发行版。官方支付和OIDC参数默认关闭；真实商户、企业IdP、TLS/mTLS证书及第二台物理机需要外部环境验收。\n\n"
         "## 当前手册\n\n"
+        "- [开放组件定位与发布测试报告](source/docs/55_ShadowDOM精确定位与发布测试报告.md)\n"
+        "- [Shadow DOM实施台账](source/docs/54_ShadowDOM页面精确定位与小红书发布能力优化计划.md)\n"
+        "- [本机运行包使用说明](source/docs/53_本地运行包使用说明.md)\n"
         "- [功能说明](source/docs/47_软件功能说明.md)\n"
         "- [软件使用与运行环境配置](source/docs/48_软件使用与运行环境配置指南.md)\n"
         "- [源码编译环境搭建](source/docs/49_源码编译环境搭建指南.md)\n"

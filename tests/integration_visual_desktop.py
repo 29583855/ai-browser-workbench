@@ -71,7 +71,7 @@ def configure(editor, point, changes):
     assert json.loads(text(properties)) == step
 
 
-# 用途：从菜单录制到桌面运行验证一次真实提交和Profile绑定；日期：2026-11-04。
+# 用途：从菜单录制到桌面运行验证一次真实提交和Profile绑定；日期：2026-12-22。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--executable", type=Path, required=True)
@@ -84,7 +84,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     process = subprocess.Popen([str(args.executable.resolve()), "--root", private.name,
                                 "--browser", str(args.browser.resolve())])
-    report = {"date": "2026-11-04", "result": "failed", "checks": [], "steps": [],
+    report = {"date": "2026-12-22", "result": "failed", "checks": [], "steps": [],
               "binarySha256": hashlib.sha256(args.executable.read_bytes()).hexdigest()}
     window = output = profiles = None
     started = False
@@ -142,6 +142,31 @@ def main():
             raise TimeoutError("Published workflow did not finish")
         wait_text(window, output, selector, "#submits", "1", report)
         report["checks"].append("main-window-runs-canvas-publication-with-cleared-input-and-one-submit")
+        set_text(url, origin + "/shadow.html")
+        click(window, output, 104, report)
+        set_text(selector, "发布")
+        assert menu(window, output, 914, report)["matched"] == 2
+        menu(window, output, 908, report)
+        subprocess.run(["node", str(Path(__file__).with_name("recording_gestures.mjs")),
+                        str(Path(private.name) / identities[0]), "shadow", origin], check=True, timeout=20)
+        picked = menu(window, output, 909, report)
+        target = json.loads(text(selector))
+        hosts = ["#portal", "xhs-publish-btn"]
+        assert target == {"selector": "#publish", "shadowHostPath": hosts} and not picked["pageActionsDispatched"]
+        assert click(window, output, 123, report)["result"]["scope"] == "open-shadow"
+        assert click(window, output, 125, report)["result"]["readyNow"]
+        wait_text(window, output, selector, "#count", "0/0/0", report)
+        target["postcondition"] = {"selector": "#result", "shadowHostPath": hosts, "expected": "已发布1", "timeoutMs": 1000}
+        set_text(selector, json.dumps(target, ensure_ascii=False))
+        assert click(window, output, 109, report)["result"]["businessOutcome"] == "confirmed"
+        wait_text(window, output, selector, "#count", "0/0/1", report)
+        report["checks"].append("desktop-pick-prefill-inspect-preview-and-confirm-shadow-publication")
+        cover = args.output.resolve() / "cover.txt"
+        cover.write_bytes(b"local")
+        set_text(selector, json.dumps({"selector": "#media", "labelSelector": "#choose"}))
+        set_text(value, str(cover))
+        assert menu(window, output, 919, report)["fileBindingVerified"]
+        report["checks"].append("desktop-associated-file-binding")
         report["result"] = "passed"
     except BaseException as error:
         report["error"] = str(error)

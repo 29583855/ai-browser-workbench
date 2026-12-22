@@ -11,7 +11,7 @@ static Json StringSchema(size_t maximum = 8192)
 {
     return {{"type", "string"}, {"minLength", 1}, {"maxLength", maximum}};
 }
-// 用途：生成唯一命令注册表，CLI/MCP/UI共享业务入口；日期：2026-11-05。
+// 用途：生成唯一命令注册表，CLI/MCP/UI共享业务入口；日期：2026-12-22。
 Json Service::Tools()
 {
     const auto id = StringSchema(32);
@@ -256,19 +256,30 @@ Json Service::Tools()
     };
     action("browser_navigate", "Navigate within the explicit profile origin scope", {{"url", StringSchema()}},
            Json::array({"url"}));
-    action("page_snapshot", "Read a bounded main-frame accessibility tree with document-bound refs",
+    const Json hosts{{"type", "array"}, {"maxItems", 8}, {"items", StringSchema(2048)}};
+    const Json condition{{"type", "object"},
+                         {"properties",
+                          {{"selector", StringSchema(2048)},
+                           {"shadowHostPath", hosts},
+                           {"expected", StringSchema(16384)},
+                           {"timeoutMs", {{"type", "integer"}, {"minimum", 1}, {"maximum", 10000}}}}},
+                         {"required", Json::array({"selector", "expected", "timeoutMs"})},
+                         {"additionalProperties", false}};
+    action("page_snapshot", "Bounded main-frame AX tree with open shadow paths and document-bound refs",
            Json::object(), Json::array());
-    action("page_locate", "Locate exactly one CSS element in the main document",
-           {{"selector", StringSchema(2048)}}, Json::array({"selector"}));
+    action("page_locate", "Locate unique CSS in document or explicit open shadow host chain",
+           {{"selector", StringSchema(2048)}, {"shadowHostPath", hosts}}, Json::array({"selector"}));
     action("page_discover",
            "Find bounded visible function candidates without clicking or reading field values",
            {{"query", {{"type", "string"}, {"maxLength", 128}}},
             {"role", StringSchema(64)},
+            {"includeOpenShadow", {{"type", "boolean"}}},
             {"limit", {{"type", "integer"}, {"minimum", 1}, {"maximum", 20}}}},
            Json::array());
-    action("page_inspect", "Inspect a unique element and create action drafts without reading field values",
-           {{"selector", StringSchema(2048)}, {"highlight", {{"type", "boolean"}}}},
-           Json::array({"selector"}));
+    action(
+        "page_inspect", "Inspect a unique element and create action drafts without reading field values",
+        {{"selector", StringSchema(2048)}, {"shadowHostPath", hosts}, {"highlight", {{"type", "boolean"}}}},
+        Json::array({"selector"}));
     action("page_preview", "Observe current action conditions without scrolling or dispatching page actions",
            {{"ref", StringSchema(64)},
             {"action", {{"type", "string"}, {"enum", Json::array({"click", "fill", "select"})}}}},
@@ -278,15 +289,19 @@ Json Service::Tools()
     action("page_pick_start",
            "Select an element with Chromium native overlay; selection click is intercepted", Json::object(),
            Json::array());
-    action("page_pick_read", "Read selected main-document element and unique CSS candidates without clicking",
+    action("page_pick_read",
+           "Read selected document or open shadow element and unique CSS candidates without clicking",
            Json::object(), Json::array());
     add("page_pick_stop", "Stop element selection without replaying any click; no lease required",
         {{"profileId", id}}, Json::array({"profileId"}));
     action("page_fill", "Fill an input without echoing or logging its value",
            {{"ref", StringSchema(64)}, {"value", {{"type", "string"}, {"maxLength", 65536}}}},
            Json::array({"ref", "value"}));
-    action("page_upload", "Bind one bounded local file to a unique file input without reading its contents",
-           {{"ref", StringSchema(64)}, {"path", StringSchema(32768)}}, Json::array({"ref", "path"}));
+    action("page_upload",
+           "Bind and verify one local file; hidden file input requires explicit unique labelSelector in same "
+           "root",
+           {{"ref", StringSchema(64)}, {"path", StringSchema(32768)}, {"labelSelector", StringSchema(2048)}},
+           Json::array({"ref", "path"}));
     action("page_download_config", "Configure a managed download directory for the current page",
            {{"directory", StringSchema(32768)}}, Json::array({"directory"}));
     action("page_download_wait",
@@ -296,8 +311,9 @@ Json Service::Tools()
            Json::array({"fileName", "timeoutMs"}));
     action("page_fill_secret", "Fill using an origin/profile scoped SecretRef without returning the value",
            {{"ref", StringSchema(64)}, {"credentialId", id}}, Json::array({"ref", "credentialId"}));
-    action("page_click", "Dispatch click; business success must be asserted separately",
-           {{"ref", StringSchema(64)}}, Json::array({"ref"}));
+    action("page_click",
+           "Dispatch one verified click; optional visible text postcondition must change to expected",
+           {{"ref", StringSchema(64)}, {"postcondition", condition}}, Json::array({"ref"}));
     action("page_select", "Select exact, unambiguous native option values without echoing them",
            {{"ref", StringSchema(64)},
             {"values",
@@ -310,6 +326,7 @@ Json Service::Tools()
            Json::array({"ref"}));
     action("page_wait_text", "Retry read-only observation until exact text matches",
            {{"selector", StringSchema(2048)},
+            {"shadowHostPath", hosts},
             {"expected", {{"type", "string"}, {"maxLength", 16384}}},
             {"timeoutMs", {{"type", "integer"}, {"minimum", 1}, {"maximum", 10000}}}},
            Json::array({"selector", "expected", "timeoutMs"}));
@@ -538,7 +555,7 @@ void LeaseGate::Dispatch(const Json &lease, const std::function<void()> &send)
         throw Error("LEASE_REVOKED", "Lease is expired, revoked or belongs to another controller");
     send();
 }
-// 用途：使用统一版本返回真实能力，未做的中央授权/计费明确为false；日期：2026-11-04。
+// 用途：使用统一版本返回真实能力，未做的中央授权/计费明确为false；日期：2026-12-22。
 Json Service::Capabilities()
 {
     return {
@@ -578,10 +595,15 @@ Json Service::Capabilities()
         {"mainDocumentFunctionDiscovery", true},
         {"reviewableSelectorRepairDraft", true},
         {"readOnlyDoctor", true},
-        {"nativeElementPicker", "main-document-preview"},
+        {"nativeElementPicker", "main-document-and-open-shadow-preview"},
         {"actionPreview", true},
         {"nativeSelect", true},
         {"oopifActions", false},
+        {"openShadowDiscovery", true},
+        {"openShadowDom", true},
+        {"shadowHostPathMaxDepth", 8},
+        {"verifiedClickPostcondition", true},
+        {"associatedFileInput", true},
         {"closedShadowDom", false},
         {"officialPaymentChannels", Json::array({"alipay-rsa2", "wechat-v3", "stripe-checkout"})},
         {"oidcAuthorizationCodePkce", true},
@@ -819,6 +841,7 @@ void Service::SetRemoteDispatchGate(std::function<void(const std::function<void(
 {
     remote_gate_ = std::move(gate);
 }
+// 用途：按租约执行流程步骤，传递开放根、关联文件标签和点击后置条件；日期：2026-12-22。
 Json Service::WorkflowStep(const std::shared_ptr<Profile> &profile, const Json &lease,
                            const std::string &type, const Json &arguments)
 {
@@ -861,7 +884,8 @@ Json Service::WorkflowStep(const std::shared_ptr<Profile> &profile, const Json &
             if (type == "assertText")
             {
                 return browser.WaitText(arguments.at("selector"), arguments.at("expected"),
-                                        arguments.at("timeoutMs"));
+                                        arguments.at("timeoutMs"),
+                                        arguments.value("shadowHostPath", Json::array()));
             }
             if (type == "downloadConfig")
                 return browser.ConfigureDownloads(Wide(arguments.at("directory")));
@@ -885,9 +909,13 @@ Json Service::WorkflowStep(const std::shared_ptr<Profile> &profile, const Json &
                     throw Error(extracted.at("errors").at(0).at("code"), "Public array observation failed");
                 return extracted.at("data");
             }
-            const auto reference = browser.Locate(arguments.at("selector")).at("ref").get<std::string>();
+            const auto reference =
+                browser.Locate(arguments.at("selector"), arguments.value("shadowHostPath", Json::array()))
+                    .at("ref")
+                    .get<std::string>();
             if (type == "upload")
-                return browser.Upload(reference, Wide(arguments.at("path")));
+                return browser.Upload(reference, Wide(arguments.at("path")),
+                                      arguments.value("labelSelector", ""));
             if (type == "readText")
                 return browser.Text(reference);
             if (type == "fill")
@@ -907,20 +935,7 @@ Json Service::WorkflowStep(const std::shared_ptr<Profile> &profile, const Json &
                 browser.Select(reference, arguments.at("values").get<std::vector<std::string>>());
             else if (type == "click")
             {
-                browser.Click(reference);
-                try
-                {
-                    const auto &assertion = arguments.at("postcondition");
-                    browser.WaitText(assertion.at("selector"), assertion.at("expected"),
-                                     assertion.at("timeoutMs"));
-                }
-                catch (const std::exception &)
-                {
-                    throw Error(
-                        "WORKFLOW_POSTCONDITION_UNCONFIRMED",
-                        "Click dispatched but its postcondition was not confirmed; reconcile without replay",
-                        true);
-                }
+                return browser.Click(reference, arguments.at("postcondition"), true);
             }
             else
                 throw Error("WORKFLOW_CAPABILITY_UNSUPPORTED", "Workflow step capability is not implemented");
@@ -1010,7 +1025,7 @@ Json Service::Execute(const std::string &command, const Json &arguments)
         throw Error(error.code, safe.at("message"), error.outcome_unknown);
     }
 }
-// 用途：内部严格契约派发，外层统一去除凭据回显；日期：2026-11-05。
+// 用途：内部严格契约派发，外层统一去除凭据回显；日期：2026-12-22。
 Json Service::ExecuteInternal(const std::string &command, const Json &arguments)
 {
     bool found = false;
@@ -1582,10 +1597,12 @@ Json Service::ExecuteInternal(const std::string &command, const Json &arguments)
             if (command == "page_extract")
                 return browser.Extract(arguments.at("schema"), arguments.at("bindings"));
             if (command == "page_locate")
-                return browser.Locate(arguments.at("selector"));
+                return browser.Locate(arguments.at("selector"),
+                                      arguments.value("shadowHostPath", Json::array()));
             if (command == "page_discover")
                 return browser.Discover(arguments.value("query", ""), arguments.value("role", ""),
-                                        arguments.value("limit", size_t{10}));
+                                        arguments.value("limit", size_t{10}),
+                                        arguments.value("includeOpenShadow", false));
             if (command == "workflow_repair_draft")
             {
                 auto draft = arguments.at("definition");
@@ -1636,7 +1653,8 @@ Json Service::ExecuteInternal(const std::string &command, const Json &arguments)
                 throw Error("WORKFLOW_REPAIR_STEP_NOT_FOUND", "Repair node does not exist");
             }
             if (command == "page_inspect")
-                return browser.Inspect(arguments.at("selector"), arguments.value("highlight", false));
+                return browser.Inspect(arguments.at("selector"), arguments.value("highlight", false),
+                                       arguments.value("shadowHostPath", Json::array()));
             if (command == "page_preview")
                 return browser.Preview(arguments.at("ref"), arguments.at("action"));
             if (command == "page_clear_highlight")
@@ -1644,7 +1662,8 @@ Json Service::ExecuteInternal(const std::string &command, const Json &arguments)
             if (command == "page_fill")
                 return browser.Fill(arguments.at("ref"), arguments.at("value"));
             if (command == "page_upload")
-                return browser.Upload(arguments.at("ref"), Wide(arguments.at("path")));
+                return browser.Upload(arguments.at("ref"), Wide(arguments.at("path")),
+                                      arguments.value("labelSelector", ""));
             if (command == "page_download_config")
                 return browser.ConfigureDownloads(Wide(arguments.at("directory")));
             if (command == "page_download_wait")
@@ -1659,7 +1678,7 @@ Json Service::ExecuteInternal(const std::string &command, const Json &arguments)
                                          { return browser.FillSecret(arguments.at("ref"), value, origin); });
             }
             if (command == "page_click")
-                return browser.Click(arguments.at("ref"));
+                return browser.Click(arguments.at("ref"), arguments.value("postcondition", Json::object()));
             if (command == "page_select")
                 return browser.Select(arguments.at("ref"),
                                       arguments.at("values").get<std::vector<std::string>>());
@@ -1667,7 +1686,8 @@ Json Service::ExecuteInternal(const std::string &command, const Json &arguments)
                 return browser.Text(arguments.at("ref"));
             if (command == "page_wait_text")
                 return browser.WaitText(arguments.at("selector"), arguments.at("expected"),
-                                        arguments.at("timeoutMs"));
+                                        arguments.at("timeoutMs"),
+                                        arguments.value("shadowHostPath", Json::array()));
             if (command == "page_assert")
                 return browser.Assert(arguments.at("assertion"));
             if (command == "page_screenshot")

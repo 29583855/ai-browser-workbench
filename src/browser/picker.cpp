@@ -2,7 +2,7 @@
 
 namespace awb
 {
-// 用途：使用浏览器原生InspectMode截获点击，避免网页事件先触发后才阻止；日期：2026-11-04。
+// 用途：使用浏览器原生InspectMode截获点击，避免网页事件先触发后才阻止；日期：2026-12-22。
 Json Browser::PickerStart()
 {
     if (recording_active_)
@@ -22,9 +22,9 @@ Json Browser::PickerStart()
     return {{"state", "picking"},
             {"pageId", picker_page_},
             {"pageActionsDispatched", 0},
-            {"scope", "main-document-only"}};
+            {"scope", "main-document-and-open-shadow"}};
 }
-// 用途：先泵取选取事件再重新核对文档和节点，随后关闭拦截覆盖层；日期：2026-11-04。
+// 用途：先泵取选取事件再重新核对文档和节点，随后关闭拦截覆盖层；日期：2026-12-22。
 Json Browser::PickerRead()
 {
     if (!picker_active_)
@@ -39,46 +39,35 @@ Json Browser::PickerRead()
         return {{"state", "picking"}, {"pageId", picker_page_}, {"pageActionsDispatched", 0}};
     const int backend = picker_node_;
     PickerStop();
-    const auto object = Call("DOM.resolveNode", {{"backendNodeId", backend}}).at("object");
-    if (!object.contains("objectId"))
-        throw Error("PICKER_ELEMENT_GONE", "Selected element was removed before inspection");
-    // 仅生成定位描述，不读取输入值、页面正文或Cookie。
-    const auto result = Call("Runtime.callFunctionOn", {{"objectId", object.at("objectId")},
-                                                        {"functionDeclaration", R"JS(function() {
-            if (!(this instanceof Element) || this.getRootNode() !== document) return {supported:false};
-            const candidates = [];
-            if (this.id && this.id.length <= 128) candidates.push('#' + CSS.escape(this.id));
-            const testId = this.getAttribute('data-testid');
-            if (testId && testId.length <= 128) candidates.push('[data-testid=' + JSON.stringify(testId) + ']');
-            let node = this;
-            const path = [];
-            while (node && path.length < 32) {
-                let index = 1;
-                for (let previous = node.previousElementSibling; previous; previous = previous.previousElementSibling)
-                    if (previous.localName === node.localName) index++;
-                path.unshift(node.localName + ':nth-of-type(' + index + ')');
-                if (node === document.documentElement) break;
-                node = node.parentElement;
-            }
-            candidates.push(path.join('>'));
-            return {supported:true,candidates:candidates.filter(s => s.length <= 2048 && document.querySelectorAll(s).length === 1)};
-        })JS"},
-                                                        {"returnByValue", true}});
-    Call("Runtime.releaseObject", {{"objectId", object.at("objectId")}});
-    if (result.contains("exceptionDetails") || !result.at("result").contains("value"))
-        throw Error("PICKER_ELEMENT_GONE", "Selected element is no longer readable");
-    const auto value = result.at("result").at("value");
-    if (!value.value("supported", false) || value.at("candidates").empty())
-        throw Error("PICKER_UNSUPPORTED_SCOPE", "Select a supported main-document element");
+    Json value;
+    try
+    {
+        value = DescribeElement(backend, true);
+    }
+    catch (const Error &error)
+    {
+        if (error.code == "STALE_ELEMENT_REFERENCE")
+            throw Error("PICKER_ELEMENT_GONE", "Selected element was removed");
+        if (error.code == "SHADOW_SCOPE_UNSUPPORTED")
+            throw Error("PICKER_UNSUPPORTED_SCOPE", "Select a main document or open shadow element");
+        throw;
+    }
+    if (value.at("candidates").empty())
+        throw Error("PICKER_UNSUPPORTED_SCOPE", "No unique selector for picked target");
     const auto selector = value.at("candidates").front().get<std::string>();
-    const auto inspected = Inspect(selector, false);
+    const auto inspected = Inspect(selector, false, value.at("shadowHostPath"));
+    const auto ref = inspected.at("ref").get<std::string>();
+    if (SavedReference(ref).backend_node != backend)
+        throw Error("PICKER_ELEMENT_GONE", "Selected element was replaced");
     return {{"state", "picked"},
             {"pageId", picker_page_},
             {"selector", selector},
             {"candidates", value.at("candidates")},
             {"inspection", inspected},
             {"pageActionsDispatched", 0},
-            {"scope", "main-document-only"}};
+            {"scope", inspected.at("scope")},
+            {"shadowHostPath", value.at("shadowHostPath")},
+            {"ref", ref}};
 }
 // 用途：退出拦截模式并清除节点状态，不对业务页面重放选取手势；日期：2026-11-04。
 Json Browser::PickerStop()

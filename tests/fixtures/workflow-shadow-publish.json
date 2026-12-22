@@ -1,0 +1,119 @@
+{
+  "schemaVersion": "1.1",
+  "name": "开放根本地发布验收",
+  "version": 1,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "account": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "cover": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32768
+      },
+      "confirmPublish": {
+        "type": "boolean",
+        "enum": [
+          true
+        ]
+      }
+    },
+    "required": [
+      "account",
+      "title",
+      "cover",
+      "confirmPublish"
+    ],
+    "additionalProperties": false
+  },
+  "policy": {
+    "allowedOrigins": [
+      "http://127.0.0.1:3000"
+    ],
+    "maxSteps": 128,
+    "maxDurationMs": 60000
+  },
+  "entry": "open",
+  "steps": [
+    {
+      "id": "open",
+      "type": "navigate",
+      "url": "http://127.0.0.1:3000/shadow.html",
+      "next": "identity"
+    },
+    {
+      "id": "identity",
+      "type": "assertText",
+      "selector": "#account",
+      "expected": {
+        "input": "/account"
+      },
+      "timeoutMs": 1000,
+      "next": "title"
+    },
+    {
+      "id": "title",
+      "type": "fill",
+      "selector": "#title",
+      "shadowHostPath": [
+        "#portal",
+        "xhs-publish-btn"
+      ],
+      "value": {
+        "input": "/title"
+      },
+      "next": "cover"
+    },
+    {
+      "id": "cover",
+      "type": "upload",
+      "selector": "#media",
+      "labelSelector": "#choose",
+      "path": {
+        "input": "/cover"
+      },
+      "next": "publish"
+    },
+    {
+      "id": "publish",
+      "type": "click",
+      "selector": "#publish",
+      "shadowHostPath": [
+        "#portal",
+        "xhs-publish-btn"
+      ],
+      "postcondition": {
+        "selector": "#result",
+        "shadowHostPath": [
+          "#portal",
+          "xhs-publish-btn"
+        ],
+        "expected": "已发布1",
+        "requireChange": true,
+        "timeoutMs": 1000
+      },
+      "next": "verify"
+    },
+    {
+      "id": "verify",
+      "type": "assertText",
+      "selector": "#count",
+      "expected": "0/0/1",
+      "timeoutMs": 1000,
+      "next": "done"
+    },
+    {
+      "id": "done",
+      "type": "end"
+    }
+  ]
+}

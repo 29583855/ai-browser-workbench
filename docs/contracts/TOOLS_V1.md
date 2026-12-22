@@ -45,21 +45,21 @@
 | lease_acquire | Acquire exclusive local automatic control | profileId, owner, ttlMs |
 | lease_revoke | Revoke prior control generation before manual takeover | profileId |
 | browser_navigate | Navigate within the explicit profile origin scope | url, profileId, lease |
-| page_snapshot | Read a bounded main-frame accessibility tree with document-bound refs | profileId, lease |
-| page_locate | Locate exactly one CSS element in the main document | selector, profileId, lease |
+| page_snapshot | Bounded main-frame AX tree with open shadow paths and document-bound refs | profileId, lease |
+| page_locate | Locate unique CSS in document or explicit open shadow host chain | selector, profileId, lease |
 | page_discover | Find bounded visible function candidates without clicking or reading field values | profileId, lease |
 | page_inspect | Inspect a unique element and create action drafts without reading field values | selector, profileId, lease |
 | page_preview | Observe current action conditions without scrolling or dispatching page actions | ref, action, profileId, lease |
 | page_clear_highlight | Clear the managed page debug highlight without changing page styles | profileId, lease |
 | page_pick_start | Select an element with Chromium native overlay; selection click is intercepted | profileId, lease |
-| page_pick_read | Read selected main-document element and unique CSS candidates without clicking | profileId, lease |
+| page_pick_read | Read selected document or open shadow element and unique CSS candidates without clicking | profileId, lease |
 | page_pick_stop | Stop element selection without replaying any click; no lease required | profileId |
 | page_fill | Fill an input without echoing or logging its value | ref, value, profileId, lease |
-| page_upload | Bind one bounded local file to a unique file input without reading its contents | ref, path, profileId, lease |
+| page_upload | Bind and verify one local file; hidden file input requires explicit unique labelSelector in same root | ref, path, profileId, lease |
 | page_download_config | Configure a managed download directory for the current page | directory, profileId, lease |
 | page_download_wait | Wait for a unique tracked download completion event and verify its ordinary file | fileName, timeoutMs, profileId, lease |
 | page_fill_secret | Fill using an origin/profile scoped SecretRef without returning the value | ref, credentialId, profileId, lease |
-| page_click | Dispatch click; business success must be asserted separately | ref, profileId, lease |
+| page_click | Dispatch one verified click; optional visible text postcondition must change to expected | ref, profileId, lease |
 | page_select | Select exact, unambiguous native option values without echoing them | ref, values, profileId, lease |
 | page_text | Read bounded element text for assertions | ref, profileId, lease |
 | page_wait_text | Retry read-only observation until exact text matches | selector, expected, timeoutMs, profileId, lease |

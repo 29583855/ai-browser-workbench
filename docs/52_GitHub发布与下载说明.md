@@ -1,5 +1,22 @@
 # GitHub 发布与下载说明
 
+## 2026-12-22 · Shadow DOM 开发预览
+
+[下载 Windows x64 完整包](https://github.com/29583855/ai-browser-workbench/releases/download/v0.1.13-poc.shadow.20261222/AI-Browser-Workbench-0.1.13-win64-shadow-20261222.zip) · [校验文件和发布说明](https://github.com/29583855/ai-browser-workbench/releases/tag/v0.1.13-poc.shadow.20261222) · [运行指南](53_本地运行包使用说明.md)
+
+下载 ZIP 和同名 `.zip.sha256` 文件，在下载目录打开 PowerShell：
+
+```powershell
+$awbZip = 'AI-Browser-Workbench-0.1.13-win64-shadow-20261222.zip'
+$awbExpected = ((Get-Content -Raw -LiteralPath "$awbZip.sha256") -split '\s+')[0]
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $awbZip).Hash -ne $awbExpected) { throw 'SHA-256 mismatch' }
+Expand-Archive -LiteralPath $awbZip -DestinationPath .
+```
+
+进入解压后的文件夹，先运行 `Self-Test.cmd`，再运行 `Start-Workbench.cmd`。源码对应标签 `v0.1.13-poc.shadow.20261222`。下文的日期、哈希、标签和附件仅适用于首发版本。
+
+## 历史归档：首次发布
+
 更新日期：2026-11-25。适用版本：0.1.13-poc，Windows x64 开发预览。
 
 ## 1 仓库与下载地址

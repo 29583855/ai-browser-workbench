@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>开放根发布回归</title>
+<style>body{margin:16px} xhs-publish-btn{display:block;width:300px;height:48px}</style>
+<button id="normal">发布</button><button id="replace">重建</button><output id="count">0/0/0</output>
+<span id="account">本地作者</span><section id="portal"></section><closed-panel></closed-panel>
+<label for="media" id="choose">选封面</label><input id="media" type="file" hidden>
+<label for="many" id="first">附件</label><label for="many">附件二</label><input id="many" hidden type="file">
+<label for="cleared" id="clearLabel">重置附件</label><input type="file" hidden id="cleared">
+<button id="wrong">无关</button><input id="calendar" type="date" aria-label="测试日期"><single-panel></single-panel><div id="extra"></div>
+<script>
+let ordinary = 0, drafts = 0, posts = 0;
+// 用途：分开统计三种业务动作；日期：2026-12-22。
+function show() {
+    document.querySelector('#count').textContent = [ordinary, drafts, posts].join('/');
+}
+// 用途：统计主文档点击；日期：2026-12-22。
+document.querySelector('#normal').onclick = () => { ordinary++; show(); };
+const outer = document.querySelector('#portal').attachShadow({mode:'open'});
+let parent = outer;
+for (let i = 0; i < (location.search === '?deep' ? 70 : 18); i++) {
+    const level = document.createElement('section');
+    level.setAttribute('aria-label', '层' + i);
+    parent.append(level);
+    parent = level;
+}
+// 用途：重建独立发布组件，确保中心为空隙，提供不同遮挡和禁用场景；日期：2026-12-22。
+function render() {
+    const host = document.createElement('xhs-publish-btn');
+    parent.replaceChildren(host);
+    const panel = host.attachShadow({mode:'open'});
+    panel.innerHTML = `<style>
+    :host{display:block;width:300px;height:48px}button{width:120px;height:44px}
+    #publish{float:right}.mask{position:absolute;top:0;bottom:0;background:gray;left:30%;right:30%}
+    .row{display:inline-block;position:relative}#off{display:block;margin-top:1600px}
+    </style><button id="draft">暂存离开</button><button id="publish">发布</button>
+    <div><input id="title"><output id="result">待发布</output></div>
+    <button hidden id="hidden">隐藏</button><button id="zero" style="width:0;height:0;padding:0;border:0"></button>
+    <button disabled id="disabled">禁用</button><button id="idle">无响应</button>
+    <span class="row"><button id="part">部分</button><i class="mask"></i></span>
+    <span class="row"><button id="full">全部</button><i class="mask" style="inset:0"></i></span>
+    <button id="off">滚动</button>`;
+    // 用途：只统计真实浏览器输入，区分暂存和发布；日期：2026-12-22。
+    panel.querySelector('#draft').onclick = event => { if (event.isTrusted) { drafts++; show(); } };
+    // 用途：模拟提交后唯一状态变化；日期：2026-12-22。
+    panel.querySelector('#publish').onclick = event => {
+        if (!event.isTrusted) return;
+        posts++; show();
+        panel.querySelector('#result').textContent = '已发布' + posts;
+    };
+}
+render();
+document.querySelector('#replace').onclick = render;
+const closedRoot = document.querySelector('closed-panel').attachShadow({mode:'closed'});
+closedRoot.innerHTML = '<button>封闭</button>';
+// 用途：只记录封闭组件按钮收到的真实点击，避免误把宿主点击当成成功；日期：2026-12-22。
+closedRoot.querySelector('button').onclick = event => {
+    if (event.isTrusted) event.currentTarget.textContent = '已点击';
+};
+const single = document.querySelector('single-panel').attachShadow({mode:'open'});
+single.innerHTML = '<input id="note"><button id="save">保存</button><output id="saved"></output>';
+// 用途：验证单层开放根内的真实填写、点击和读回；日期：2026-12-22。
+single.querySelector('#save').onclick = event => {
+    if (event.isTrusted) single.querySelector('#saved').textContent = single.querySelector('#note').value;
+};
+// 用途：模拟网页在输入事件中清空文件，核对不能误报绑定成功；日期：2026-12-22。
+document.querySelector('#cleared').onchange = event => { event.target.value = ''; };
+if (location.search === '?changing') {
+    const extra = document.querySelector('#extra');
+    // 用途：持续替换可见控件，供快照核对生命周期与读取预算；日期：2026-12-22。
+    function replaceButtons() {
+        extra.innerHTML = '<button>更新</button>'.repeat(150);
+    }
+    replaceButtons();
+    setInterval(replaceButtons, 25);
+}
+if (location.search === '?large') document.querySelector('#extra').innerHTML = '<button>批量</button>'.repeat(750);
+</script>
